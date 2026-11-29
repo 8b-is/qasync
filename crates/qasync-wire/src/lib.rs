@@ -16,6 +16,7 @@ pub mod wire_ctc;
 pub mod wire_frame;
 pub mod wire_ioam;
 pub mod wire_netsec;
+pub mod wire_tarpit;
 pub mod wire_trust;
 pub mod wire_twin;
 
