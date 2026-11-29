@@ -1,35 +1,42 @@
 ; ============================================================================
-; TRIDENT-D × TCSS (`TRID64X1`) — Bare-Metal x86_64 Flat Assembler (`fasm`) Capsule
-; "The Trit Is The Instruction · The Weight File Is The Program Image"
-; Zero-Alloc · Zero-Float (`FP_OPS = 0`) · Zero Multiply · Zero Syscalls
+; TRIDENT-D × TCSS v2 (`TRID64X2`) — Bare-Metal x86_64 Flat Assembler (`fasm`) Capsule
+; "FASM-CSS-Ternary-Evolution: The Trit Is The Instruction · The Weight File Is The Program Image"
+; Zero-Alloc · Zero-Float (`FP_OPS = 0`) · Zero Multiply · Zero Syscalls · Zero Purple (Asserted!)
 ;
-; Three Vertically Integrated Planes + Compile-Time Cascading Ternary Stylesheet (TCSS):
+; Three Vertically Integrated Planes + Compile-Time Cascading Ternary Stylesheet (TCSS v2):
 ;   Plane 1 (HRP)  : trident_hrp_wht8_x64(rdi = *mut i32 x8) — 8-lane integer WHT butterfly
 ;   Plane 2 (TPCP) : trident_tpcp_bitcos_dot8_x64(rdi = *const u8 bitcos2, rsi = *const i8 act8) -> rax
-;                    (BMI2 pdep + andn branchless unpack + instant all-zero tile skip!)
+;                    (@media BMI2: pdep + andn branchless unpack + instant all-zero tile skip!)
 ;   Plane 3 (DEGP) : trident_degp_gate_x64(rdi = *const u8 base2, rsi = *const u8 patch2,
-;                    rdx = u64 residual_sq, rcx = u64 max_residual_sq) -> rax (selected ptr!)
-;   TCSS Macros    : @layer base + @layer evolved cascade resolved at assembly time into BITCOS
-;   Dual-Use UI    : tcss_ui_box64 compiles zero-DOM Swiss-editorial UEFI framebuffer boxes
+;                    rdx = u64 residual_sq, rcx = u64 max_residual_sq) -> rax (branchless cmovbe)
+;   TCSS Cascade   : @layer base -> @layer skill -> @layer evolved -> @layer guard !important
+;                    (Compile-time FASM `err` if an evolved rule tries to flip a !important trit!)
+;   Dual-Use UI    : tcss_ui_box64 with compile-time ZERO-PURPLE RGB assertion!
 ; ============================================================================
 
 format binary
 use64
 
-; 36-byte deterministic capsule header
-db 'T','R','I','D','6','4','X','1'
-dd 1
+; @media compile-time ISA switch (1 = x86-64 BMI2 pdep/andn, 0 = portable integer scalar)
+MEDIA_BMI2 = 1
+
+; 40-byte deterministic capsule header (v2)
+db 'T','R','I','D','6','4','X','2'
+dd 2
 dd trident_hrp_wht8_x64
 dd trident_tpcp_bitcos_dot8_x64
 dd trident_degp_gate_x64
 dd tcss_layer0_resolved
+dd tcss_guarded_resolved
 dd tcss_ui_panel0
 
 ; ----------------------------------------------------------------------------
-; TCSS Compile-Time Cascade Engine (`@layer base` + `@layer evolved` -> BITCOS)
-; Sentinel `99` in `@layer evolved` means "inherit from @layer base" (CSS cascade!)
+; TCSS v2 Compile-Time Cascade Engine
+;   T_KEEP = 99  -> inherit from lower-specificity layer
+;   T_FREE = 99  -> lane is NOT locked by `@layer guard !important`
 ; ----------------------------------------------------------------------------
 T_KEEP = 99
+T_FREE = 99
 
 macro tcss_pack_bitcos8 label_name, t0, t1, t2, t3, t4, t5, t6, t7 {
     _p = 0
@@ -50,6 +57,7 @@ macro tcss_pack_bitcos8 label_name, t0, t1, t2, t3, t4, t5, t6, t7 {
         db _p, _s                         ; BITCOS: [presence: u8, compacted_signs: u8]
 }
 
+; 2-layer cascade: @layer base -> @layer evolved
 macro tcss_cascade8 label_name, b0,b1,b2,b3,b4,b5,b6,b7, e0,e1,e2,e3,e4,e5,e6,e7 {
     if e0 = T_KEEP
         _r0 = b0
@@ -94,28 +102,117 @@ macro tcss_cascade8 label_name, b0,b1,b2,b3,b4,b5,b6,b7, e0,e1,e2,e3,e4,e5,e6,e7
     tcss_pack_bitcos8 label_name, _r0, _r1, _r2, _r3, _r4, _r5, _r6, _r7
 }
 
+; 3-layer guarded cascade: @layer base -> @layer evolved -> @layer guard !important
+; Compile-time FASM error if `@layer evolved` attempts to flip any `!important` locked lane!
+macro tcss_assert_guard_lane ev_val, gd_val {
+    if gd_val <> T_FREE
+        if ev_val <> T_KEEP
+            if ev_val <> gd_val
+                err 'TCSS_GUARD_VIOLATION: evolved layer attempted to override !important trit'
+            end if
+        end if
+    end if
+}
+
+macro tcss_cascade_guarded8 label_name, \
+    b0,b1,b2,b3,b4,b5,b6,b7, \
+    e0,e1,e2,e3,e4,e5,e6,e7, \
+    g0,g1,g2,g3,g4,g5,g6,g7 {
+    tcss_assert_guard_lane e0, g0
+    tcss_assert_guard_lane e1, g1
+    tcss_assert_guard_lane e2, g2
+    tcss_assert_guard_lane e3, g3
+    tcss_assert_guard_lane e4, g4
+    tcss_assert_guard_lane e5, g5
+    tcss_assert_guard_lane e6, g6
+    tcss_assert_guard_lane e7, g7
+    if g0 <> T_FREE
+        _f0 = g0
+    else if e0 <> T_KEEP
+        _f0 = e0
+    else
+        _f0 = b0
+    end if
+    if g1 <> T_FREE
+        _f1 = g1
+    else if e1 <> T_KEEP
+        _f1 = e1
+    else
+        _f1 = b1
+    end if
+    if g2 <> T_FREE
+        _f2 = g2
+    else if e2 <> T_KEEP
+        _f2 = e2
+    else
+        _f2 = b2
+    end if
+    if g3 <> T_FREE
+        _f3 = g3
+    else if e3 <> T_KEEP
+        _f3 = e3
+    else
+        _f3 = b3
+    end if
+    if g4 <> T_FREE
+        _f4 = g4
+    else if e4 <> T_KEEP
+        _f4 = e4
+    else
+        _f4 = b4
+    end if
+    if g5 <> T_FREE
+        _f5 = g5
+    else if e5 <> T_KEEP
+        _f5 = e5
+    else
+        _f5 = b5
+    end if
+    if g6 <> T_FREE
+        _f6 = g6
+    else if e6 <> T_KEEP
+        _f6 = e6
+    else
+        _f6 = b6
+    end if
+    if g7 <> T_FREE
+        _f7 = g7
+    else if e7 <> T_KEEP
+        _f7 = e7
+    else
+        _f7 = b7
+    end if
+    tcss_pack_bitcos8 label_name, _f0, _f1, _f2, _f3, _f4, _f5, _f6, _f7
+}
+
+; Compile-time ZERO-PURPLE RGB gate (`8b-is` visual law enforced during assembly!)
+macro tcss_assert_no_purple rgb {
+    _rr = (rgb shr 16) and 0xFF
+    _gg = (rgb shr 8)  and 0xFF
+    _bb = rgb and 0xFF
+    if _rr > 0x60 & _bb > 0x60 & _gg < 0x50
+        err 'TCSS_UI_VIOLATION: purple RGB token forbidden in 8b-is palette'
+    end if
+}
+
 ; Dual-use bare-metal CSS render command (64-byte aligned UEFI GOP box, ZERO purple!)
 macro tcss_ui_box64 label_name, x, y, w, h, bg_rgb, fg_rgb, border_rgb, flags {
+    tcss_assert_no_purple bg_rgb
+    tcss_assert_no_purple fg_rgb
+    tcss_assert_no_purple border_rgb
     align 64
     label_name:
         dd x, y, w, h
         dd bg_rgb, fg_rgb, border_rgb, flags
-        times 8 dd 0                      ; pad to exact 64-byte cache line
+        times 8 dd 0
 }
 
 ; ----------------------------------------------------------------------------
 ; Plane 1 (HRP): trident_hrp_wht8_x64(rdi = *mut i32 x8)
-; In-place 8-lane integer Walsh-Hadamard butterfly (pure add/sub, 0 mul, 0 float)
-; Property: WHT8(WHT8(x)) == 8 * x
 ; ----------------------------------------------------------------------------
 trident_hrp_wht8_x64:
     push    rbx
     push    r12
-    push    r13
-    push    r14
-    push    r15
-
-    ; Load 8 i32 lanes into registers (zero memory traffic during butterfly!)
     mov     eax, [rdi + 0]
     mov     ebx, [rdi + 4]
     mov     ecx, [rdi + 8]
@@ -125,70 +222,60 @@ trident_hrp_wht8_x64:
     mov     r10d, [rdi + 24]
     mov     r11d, [rdi + 28]
 
-    ; Stage 1 (stride 1): (0,1), (2,3), (4,5), (6,7)
+    ; Stage 1 (stride 1)
     mov     r12d, eax
     add     eax, ebx
     sub     r12d, ebx
     mov     ebx, r12d
-
     mov     r12d, ecx
     add     ecx, edx
     sub     r12d, edx
     mov     edx, r12d
-
     mov     r12d, r8d
     add     r8d, r9d
     sub     r12d, r9d
     mov     r9d, r12d
-
     mov     r12d, r10d
     add     r10d, r11d
     sub     r12d, r11d
     mov     r11d, r12d
 
-    ; Stage 2 (stride 2): (0,2), (1,3), (4,6), (5,7)
+    ; Stage 2 (stride 2)
     mov     r12d, eax
     add     eax, ecx
     sub     r12d, ecx
     mov     ecx, r12d
-
     mov     r12d, ebx
     add     ebx, edx
     sub     r12d, edx
     mov     edx, r12d
-
     mov     r12d, r8d
     add     r8d, r10d
     sub     r12d, r10d
     mov     r10d, r12d
-
     mov     r12d, r9d
     add     r9d, r11d
     sub     r12d, r11d
     mov     r11d, r12d
 
-    ; Stage 3 (stride 4): (0,4), (1,5), (2,6), (3,7)
+    ; Stage 3 (stride 4)
     mov     r12d, eax
     add     eax, r8d
     sub     r12d, r8d
     mov     r8d, r12d
-
     mov     r12d, ebx
     add     ebx, r9d
     sub     r12d, r9d
     mov     r9d, r12d
-
     mov     r12d, ecx
     add     ecx, r10d
     sub     r12d, r10d
     mov     r10d, r12d
-
     mov     r12d, edx
     add     edx, r11d
     sub     r12d, r11d
     mov     r11d, r12d
 
-    ; Store Hadamard-domain lanes back in place
     mov     [rdi + 0], eax
     mov     [rdi + 4], ebx
     mov     [rdi + 8], ecx
@@ -197,38 +284,58 @@ trident_hrp_wht8_x64:
     mov     [rdi + 20], r9d
     mov     [rdi + 24], r10d
     mov     [rdi + 28], r11d
-
-    pop     r15
-    pop     r14
-    pop     r13
     pop     r12
     pop     rbx
     ret
 
 ; ----------------------------------------------------------------------------
-; Plane 2 (TPCP): trident_tpcp_bitcos_dot8_x64(rdi = *const u8 bitcos2, rsi = *const i8 act8) -> rax
-; BMI2 `pdep` + `andn` branchless ternary dot product + instant all-zero tile skip!
+; Plane 2 (TPCP): trident_tpcp_bitcos_dot8_x64 (@media MEDIA_BMI2 switch)
 ; ----------------------------------------------------------------------------
 trident_tpcp_bitcos_dot8_x64:
-    movzx   r8,  byte [rdi]               ; presence mask (1 = non-zero)
+    movzx   r8,  byte [rdi]               ; presence mask
     xor     rax, rax
     test    r8,  r8
-    jz      .skip_all_zero                ; TPCP zero-skip fast path!
+    jz      .skip_all_zero                ; TPCP instant zero-skip!
 
     movzx   r9,  byte [rdi + 1]           ; compacted negative sign bits
+if MEDIA_BMI2 = 1
     pdep    r9,  r9, r8                   ; scatter -1 sign bits into active lanes
     andn    r10, r9, r8                   ; positive mask = presence & ~negative
+else
+    ; Portable zero-BMI2 software pdep scatter
+    xor     r10, r10                      ; scattered neg_mask
+    xor     ecx, ecx                      ; lane 0..7
+    xor     edx, edx                      ; sbit
+.sw_pdep:
+    bt      r8, rcx
+    jnc     .sw_next
+    bt      r9, rdx
+    jnc     .sw_inc_sb
+    bts     r10, rcx
+.sw_inc_sb:
+    inc     edx
+.sw_next:
+    inc     ecx
+    cmp     ecx, 8
+    jb      .sw_pdep
+    mov     r9, r10
+    mov     r10, r8
+    not     r9
+    and     r10, r9
+    not     r9
+end if
+
     xor     ecx, ecx
-    xor     r11d, r11d                    ; constant 0 for branchless cmov
+    xor     r11d, r11d
 .tpcp_loop:
     movsx   rdx, byte [rsi + rcx]
-    bt      r10, rcx                      ; +1 lane?
+    bt      r10, rcx
     cmovc   rdi, rdx
     cmovnc  rdi, r11
     add     rax, rdi
 
     neg     rdx
-    bt      r9,  rcx                      ; -1 lane?
+    bt      r9,  rcx
     cmovc   rdi, rdx
     cmovnc  rdi, r11
     add     rax, rdi
@@ -240,26 +347,28 @@ trident_tpcp_bitcos_dot8_x64:
     ret
 
 ; ----------------------------------------------------------------------------
-; Plane 3 (DEGP): trident_degp_gate_x64(rdi = base_ptr, rsi = patch_ptr,
-;   rdx = residual_sq, rcx = max_residual_sq) -> rax (branchless fail-closed selector!)
-; If residual_sq <= max_residual_sq => select patch_ptr; else fallback to base_ptr!
+; Plane 3 (DEGP): trident_degp_gate_x64 (fail-closed DWMIP Frobenius comparator)
 ; ----------------------------------------------------------------------------
 trident_degp_gate_x64:
-    mov     rax, rdi                      ; default: safe unpatched base image
+    mov     rax, rdi
     cmp     rdx, rcx
-    cmovbe  rax, rsi                      ; fail-closed: only switch if residual_sq <= max
+    cmovbe  rax, rsi
     ret
 
 ; ----------------------------------------------------------------------------
-; Static Cascaded BITCOS Weight Image + Dual-Use UEFI Framebuffer Style Box
+; Static Cascaded BITCOS Weight Images + Dual-Use UEFI Framebuffer Style Box
 ; ----------------------------------------------------------------------------
 align 16
-; @layer base:    [ 1,  0, -1,  0,  0,  1, -1,  0]  (50% zeros)
-; @layer evolved: [ _,  _,  0,  1,  _,  _,  _,  _]  (only 2 trit flips!)
-; Resolved image: [ 1,  0,  0,  1,  0,  1, -1,  0]  -> presence=0x69, signs=0x08
+; Base + evolved -> [0x69, 0x08]
 tcss_cascade8 tcss_layer0_resolved, \
     1, 0, -1, 0, 0, 1, -1, 0, \
     T_KEEP, T_KEEP, 0, 1, T_KEEP, T_KEEP, T_KEEP, T_KEEP
 
-; Swiss-editorial UEFI GOP render box: deep navy #050811, cyan #4ECDC4, emerald #2ECC71 (ZERO purple!)
+; Guarded 3-layer cascade: lane 0 locked `+1 !important`, lane 6 locked `-1 !important`
+tcss_cascade_guarded8 tcss_guarded_resolved, \
+    1, 0, -1, 0, 0, 1, -1, 0, \
+    T_KEEP, T_KEEP, 0, 1, T_KEEP, T_KEEP, T_KEEP, T_KEEP, \
+    1, T_FREE, T_FREE, T_FREE, T_FREE, T_FREE, -1, T_FREE
+
+; Swiss-editorial UEFI GOP box (compile-time ZERO-PURPLE verified!)
 tcss_ui_box64 tcss_ui_panel0, 24, 24, 640, 128, 0x050811, 0x4ECDC4, 0x2ECC71, 0x00000001

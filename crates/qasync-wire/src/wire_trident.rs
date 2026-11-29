@@ -154,6 +154,85 @@ pub const fn tcss_cascade_block8(base: [Trit; 8], evolved: [Option<Trit>; 8]) ->
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum TcssGuardError {
+    /// `@layer evolved` attempted to flip a lane locked by `@layer guard !important`.
+    LockedLaneViolation { lane: usize },
+}
+
+/// 3-layer guarded cascade: `@layer base` -> `@layer evolved` -> `@layer guard !important`.
+/// Mirrors `tcss_cascade_guarded8` in `asm/trident_tcss_x86_64.fasm`!
+pub const fn tcss_cascade_guarded_block8(
+    base: [Trit; 8],
+    evolved: [Option<Trit>; 8],
+    guard_important: [Option<Trit>; 8],
+) -> Result<BitcosBlock8, TcssGuardError> {
+    let mut resolved = base;
+    let mut i = 0usize;
+    while i < 8 {
+        if let Some(g) = guard_important[i] {
+            if let Some(e) = evolved[i] {
+                if (e as i8) != (g as i8) {
+                    return Err(TcssGuardError::LockedLaneViolation { lane: i });
+                }
+            }
+            resolved[i] = g;
+        } else if let Some(e) = evolved[i] {
+            resolved[i] = e;
+        }
+        i += 1;
+    }
+    Ok(BitcosBlock8::pack(resolved))
+}
+
+/// Zero-alloc `#![no_std]` emitter generating a diffable FASM `.inc` TCSS cascade line
+/// (`tcss_cascade8 <label>, b0..b7, e0..e7`) directly into a caller-provided stack buffer.
+pub fn tcss_emit_inc_rule(
+    label: &str,
+    base: [Trit; 8],
+    evolved: [Option<Trit>; 8],
+    out: &mut [u8],
+) -> Option<usize> {
+    let mut pos = 0usize;
+    let mut write_bytes = |src: &[u8]| -> bool {
+        if pos + src.len() > out.len() {
+            return false;
+        }
+        out[pos..pos + src.len()].copy_from_slice(src);
+        pos += src.len();
+        true
+    };
+
+    if !write_bytes(b"tcss_cascade8 ") || !write_bytes(label.as_bytes()) {
+        return None;
+    }
+    for t in base {
+        let tok: &[u8] = match t {
+            Trit::Neg => b", -1",
+            Trit::Zero => b", 0",
+            Trit::Pos => b", 1",
+        };
+        if !write_bytes(tok) {
+            return None;
+        }
+    }
+    for ev in evolved {
+        let tok: &[u8] = match ev {
+            None => b", T_KEEP",
+            Some(Trit::Neg) => b", -1",
+            Some(Trit::Zero) => b", 0",
+            Some(Trit::Pos) => b", 1",
+        };
+        if !write_bytes(tok) {
+            return None;
+        }
+    }
+    if !write_bytes(b"\n") {
+        return None;
+    }
+    Some(pos)
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum DegpOutcome {
     PatchedActive(BitcosBlock8),
     FallbackBaseFault(BitcosBlock8),
@@ -241,6 +320,37 @@ mod tests {
         assert_eq!(
             degp_evidence_gate(base_blk, resolved, 17, 16),
             DegpOutcome::FallbackBaseFault(base_blk)
+        );
+
+        // 5. `@layer guard !important` lock: allows matching/kept lanes, rejects illegal override!
+        let guard_lock = [
+            Some(Trit::Pos),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(Trit::Neg),
+            None,
+        ];
+        assert_eq!(
+            tcss_cascade_guarded_block8(base, evolved, guard_lock),
+            Ok(resolved)
+        );
+        let mut illegal_evolved = evolved;
+        illegal_evolved[0] = Some(Trit::Neg); // tries to flip !important lane 0!
+        assert_eq!(
+            tcss_cascade_guarded_block8(base, illegal_evolved, guard_lock),
+            Err(TcssGuardError::LockedLaneViolation { lane: 0 })
+        );
+
+        // 6. Zero-alloc `.inc` TCSS stylesheet emission
+        let mut inc_buf = [0u8; 256];
+        let n = tcss_emit_inc_rule("layer0_diff", base, evolved, &mut inc_buf).unwrap();
+        let line = core::str::from_utf8(&inc_buf[..n]).unwrap();
+        assert_eq!(
+            line,
+            "tcss_cascade8 layer0_diff, 1, 0, -1, 0, 0, 1, -1, 0, T_KEEP, T_KEEP, 0, 1, T_KEEP, T_KEEP, T_KEEP, T_KEEP\n"
         );
     }
 }
