@@ -58,6 +58,37 @@ pub struct AdvisoryProposal {
     pub proposal_seal_0x62: u32,
 }
 
+/// Canonical domain-separation prefix for `AdvisoryProposal::signing_transcript`.
+pub const SQUAD_SIGNING_DOMAIN: &[u8; 16] = b"QASYNC_SQUAD_V1:";
+
+impl AdvisoryProposal {
+    /// Returns the exact 104-byte canonical domain-separated signing transcript (`#![no_std]`, zero alloc, `FP_OPS = 0`):
+    /// `b"QASYNC_SQUAD_V1:" (16B) || epoch_id_le (4B) || mala_step (1B) || consensus_tau_i8 (1B) || enable_tarpit_u8 (1B) || reserved (1B) || proposed_weights80 (80B)`.
+    pub const fn signing_transcript(&self) -> [u8; 104] {
+        let mut out = [0u8; 104];
+        let mut i = 0usize;
+        while i < 16 {
+            out[i] = SQUAD_SIGNING_DOMAIN[i];
+            i += 1;
+        }
+        let epoch_le = self.epoch_id.to_le_bytes();
+        out[16] = epoch_le[0];
+        out[17] = epoch_le[1];
+        out[18] = epoch_le[2];
+        out[19] = epoch_le[3];
+        out[20] = self.mala_step;
+        out[21] = self.consensus_tau.as_i8() as u8;
+        out[22] = if self.enable_tarpit_lane { 1 } else { 0 };
+        out[23] = 0;
+        let mut j = 0usize;
+        while j < 80 {
+            out[24 + j] = self.proposed_weights80[j];
+            j += 1;
+        }
+        out
+    }
+}
+
 /// Authorized RO BPF map payload emitted ONLY by `QuartermasterAgent` after `>= 3/4` quorum.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct BpfWeightUpdate80 {

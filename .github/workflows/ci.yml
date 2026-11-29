@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Workspace Tests, Cross-Target no_std & Zero-Alloc Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install bare-metal assembly toolchains (fasm, clang)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fasm clang
+
+      - name: Install Rust stable toolchain and bare-metal targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-none,x86_64-unknown-none
+
+      - name: Run workspace test suite
+        run: cargo test --workspace
+
+      - name: Check bare-metal aarch64-unknown-none (#![no_std])
+        run: cargo check --workspace --target aarch64-unknown-none
+
+      - name: Check bare-metal x86_64-unknown-none (#![no_std])
+        run: cargo check --workspace --target x86_64-unknown-none
+
+      - name: Verify zero-alloc and zero external crate dependencies via cargo tree
+        run: |
+          set -euo pipefail
+          TREE_OUT="$(cargo tree --workspace)"
+          echo "${TREE_OUT}"
+          if echo "${TREE_OUT}" | grep -Eq '(^|[[:space:]])alloc[[:space:]]'; then
+            echo "ERROR: 'alloc' crate detected in workspace dependency tree"
+            exit 1
+          fi
+          EXT_DEPS="$(cargo tree --workspace --prefix none | awk 'NF {print $1}' | sort -u | grep -Ev '^(qasync|qasync-toc|qasync-wire|qasync-squad)$' || true)"
+          if [ -n "${EXT_DEPS}" ]; then
+            echo "ERROR: unexpected external crate dependencies detected:"
+            echo "${EXT_DEPS}"
+            exit 1
+          fi
+
+      - name: Run zero-allocation static audit script
+        run: bash scripts/zero_alloc_audit.sh

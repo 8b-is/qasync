@@ -120,13 +120,20 @@ fn ct_eq16(a: &[u8; 16], b: &[u8; 16]) -> bool {
 }
 
 /// Authenticates `TocHeader` under the arena's current epoch key before minting a `VerifiedTau`.
-/// If the header is unauthenticated or epoch-mismatched, returns `None` (cannot self-authorize!).
+/// If the header is unauthenticated, epoch-mismatched, or contains any Base-243 sentinel (`> 242`)
+/// inside `weights_packed`, returns `None` (cannot self-authorize or smuggle sentinels!).
 pub fn authenticate_header_tau(arena: &TocArena, hdr: &TocHeader) -> Option<VerifiedTau> {
     if hdr.epoch_id != arena.epoch_id {
         return None;
     }
+    let mut has_sentinel = false;
+    let mut i = 0usize;
+    while i < hdr.weights_packed.len() {
+        has_sentinel |= hdr.weights_packed[i] > 242;
+        i += 1;
+    }
     let expected = compute_header_auth_tag(&arena.session_key, hdr);
-    if !ct_eq16(&expected, &hdr.header_auth_tag) {
+    if has_sentinel || !ct_eq16(&expected, &hdr.header_auth_tag) {
         return None;
     }
     Some(VerifiedTau::new_authenticated(hdr.epoch_id, hdr.trust_trit))
@@ -251,5 +258,37 @@ mod tests {
         // 6. Single-call epoch zeroize
         arena.zeroize();
         assert!(arena.session_key.iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn test_authenticate_header_tau_rejects_base243_sentinel_weights() {
+        let arena = TocArena::new(7, PqLevel::Level1, [0x42u8; 32]);
+
+        // Valid max Base-243 data byte (242) with valid auth tag MUST succeed
+        let mut valid_hdr = TocHeader {
+            epoch_id: 7,
+            pq_level: PqLevel::Level1,
+            trust_trit: Trit::Pos,
+            flags: 0,
+            weights_packed: [242u8; 80],
+            header_auth_tag: [0u8; 16],
+        };
+        valid_hdr.header_auth_tag = compute_header_auth_tag(&arena.session_key, &valid_hdr);
+        assert_eq!(
+            authenticate_header_tau(&arena, &valid_hdr).map(|v| v.tau()),
+            Some(Trit::Pos)
+        );
+
+        // Even with a validly computed auth tag from a stale/buggy signer, ANY sentinel (> 242)
+        // in `weights_packed` MUST be rejected!
+        for &(slot, sentinel) in &[(0usize, 243u8), (39, 250), (79, 255)] {
+            let mut smuggled = valid_hdr;
+            smuggled.weights_packed[slot] = sentinel;
+            smuggled.header_auth_tag = compute_header_auth_tag(&arena.session_key, &smuggled);
+            assert!(
+                authenticate_header_tau(&arena, &smuggled).is_none(),
+                "sentinel {sentinel} at weights_packed[{slot}] must be rejected"
+            );
+        }
     }
 }
