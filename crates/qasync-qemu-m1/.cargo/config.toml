@@ -1,0 +1,6 @@
+[build]
+target = "aarch64-unknown-none"
+
+[target.aarch64-unknown-none]
+rustflags = ["-C", "link-arg=-Tlink.ld"]
+runner = "qemu-system-aarch64 -machine virt -cpu cortex-a57 -nographic -semihosting-config enable=on,target=native -kernel"

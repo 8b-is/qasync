@@ -1,0 +1,10 @@
+[package]
+name = "qasync-toc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Zero-alloc #![no_std] Ternary Observer Capsule (TOC): 80B branchless MLP + STE, observer-conditioned residual codec, authenticated tau-gated streaming PQ verifier inside Arena<32768>"
+
+[dependencies]
+qasync = { path = "../qasync" }

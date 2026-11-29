@@ -1,0 +1,9 @@
+[package]
+name = "qasync-wire"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Ternary-Native Wire Format & Observer Protocol (#![no_std], <= 8 KiB WireArena, 64B ObsProof64, NativeTernary zero-length framing, SSP, TRIAD, HqcLethe, IOAM, CTC, QS-CDT, Byzantine consensus)"
+
+[dependencies]

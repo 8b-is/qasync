@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/qasync",
+    "crates/qasync-toc",
+    "crates/qasync-wire",
+]
+exclude = [
+    "crates/qasync-qemu-m1",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Peter Lodri Sec", "8b-is"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"

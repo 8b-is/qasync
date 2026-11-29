@@ -1,0 +1,57 @@
+; ============================================================================
+; qasync (`QASYNC64`) — Bare-Metal x86_64 Flat Assembler (`fasm`) Fiber Switch
+; Zero-Alloc · Zero-Float (`FP_OPS = 0`) · Zero XMM Spills · Zero Syscalls
+;
+; Entrypoints (SysV AMD64 ABI):
+;   1. qasync_switch_x64(rdi = *mut Context, rsi = *const Context)
+;   2. qasync_tick_x64(rdi = *mut u64 budget, rsi = u64 cost) -> al (1 if yield)
+; ============================================================================
+
+format binary
+use64
+
+; 20-byte capsule header
+db 'Q','A','S','Y','N','C','6','4'
+dd 1
+dd qasync_switch_x64
+dd qasync_tick_x64
+
+; ----------------------------------------------------------------------------
+; 1. qasync_switch_x64: minimal SysV integer-only cooperative fiber switch
+;    Context layout: [0]=sp, [8]=bp, [16]=pc, [24]=rbx, [32]=r12..[56]=r15
+; ----------------------------------------------------------------------------
+qasync_switch_x64:
+    lea     rax, [rsp + 8]
+    mov     [rdi + 0], rax
+    mov     [rdi + 8], rbp
+    mov     rax, [rsp]
+    mov     [rdi + 16], rax
+    mov     [rdi + 24], rbx
+    mov     [rdi + 32], r12
+    mov     [rdi + 40], r13
+    mov     [rdi + 48], r14
+    mov     [rdi + 56], r15
+
+    mov     rbx, [rsi + 24]
+    mov     r12, [rsi + 32]
+    mov     r13, [rsi + 40]
+    mov     r14, [rsi + 48]
+    mov     r15, [rsi + 56]
+    mov     rsp, [rsi + 0]
+    mov     rbp, [rsi + 8]
+    mov     rax, [rsi + 16]
+    jmp     rax
+
+; ----------------------------------------------------------------------------
+; 2. qasync_tick_x64: branchless saturating quantum decrement
+;    Returns al = 1 iff budget reached 0 (must suspend at safe point)
+; ----------------------------------------------------------------------------
+qasync_tick_x64:
+    mov     rax, [rdi]
+    sub     rax, rsi
+    mov     rcx, 0
+    cmovb   rax, rcx
+    mov     [rdi], rax
+    test    rax, rax
+    sete    al
+    ret

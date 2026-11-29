@@ -1,0 +1,13 @@
+[package]
+name = "qasync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Zero-alloc #![no_std] cooperative fiber runtime with CAS-free SPSC rings, deterministic quantum budgets, arena isolation, supervision, and structured pipelines"
+
+[features]
+default = []
+std = []
+
+[dependencies]
