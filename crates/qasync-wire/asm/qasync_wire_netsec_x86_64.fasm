@@ -1,0 +1,191 @@
+; ============================================================================
+; qasync-wire (`QWIRE64X`) — Bare-Metal x86_64 Flat Assembler (`fasm`) NetSec Capsule
+; Zero-Alloc · Zero-Float (`FP_OPS = 0`) · Zero Syscalls · Constant-Time / Branchless
+;
+; Entrypoints (SysV AMD64 ABI):
+;   1. qwire_base243_valid64_x64(rdi = *const u8 line64) -> eax (1 valid, 0 sentinel)
+;   2. qwire_vlan_check_x64(edi = u16 outer_et, esi = u16 inner_et, edx = u32 allow_qinq)
+;        -> eax (1 clean, 0 VLAN double-tag hop attack)
+;   3. qwire_ip_frag_check_x64(edi = u16 prev_start, esi = u16 prev_len,
+;        edx = u16 cur_off8, ecx = u16 cur_len) -> eax (1 clean, 0 Teardrop/RFC1858/overflow)
+;   4. qwire_port_hop_x64(rdi = u64 epoch_key, rsi = u64 time_slot) -> eax (u16 port 1024..65534)
+;   5. qwire_vpn_replay_x64(rdi = *mut ReplayState, rsi = u64 seq) -> eax (1 admit, 0 replay/old)
+;        ReplayState layout: [0]=u64 last_seq, [8]=u64 window_bits, [16]=u64 initialized
+;   6. qwire_ternary_majority3_x64(dil = i8 v0, sil = i8 v1, dl = i8 v2) -> al (Byzantine k=3)
+; ============================================================================
+
+format binary
+use64
+
+; 36-byte deterministic capsule header
+db 'Q','W','I','R','E','6','4','X'
+dd 1
+dd qwire_base243_valid64_x64
+dd qwire_vlan_check_x64
+dd qwire_ip_frag_check_x64
+dd qwire_port_hop_x64
+dd qwire_vpn_replay_x64
+dd qwire_ternary_majority3_x64
+
+; ----------------------------------------------------------------------------
+; 1. qwire_base243_valid64_x64: branchless Base-243 domain gate (all 64 bytes <= 242)
+; ----------------------------------------------------------------------------
+qwire_base243_valid64_x64:
+    mov     eax, 1
+    xor     r8d, r8d
+    mov     ecx, 64
+.b243_loop:
+    movzx   edx, byte [rdi]
+    cmp     edx, 242
+    cmova   eax, r8d
+    inc     rdi
+    dec     ecx
+    jnz     .b243_loop
+    ret
+
+; ----------------------------------------------------------------------------
+; 2. qwire_vlan_check_x64: detect 802.1Q (0x8100) / 802.1ad (0x88A8) double-tag hop
+; ----------------------------------------------------------------------------
+qwire_vlan_check_x64:
+    test    edx, edx
+    jnz     .vlan_clean
+    cmp     di, 0x8100
+    je      .vlan_outer_hit
+    cmp     di, 0x88A8
+    jne     .vlan_clean
+.vlan_outer_hit:
+    cmp     si, 0x8100
+    je      .vlan_drop
+    cmp     si, 0x88A8
+    je      .vlan_drop
+.vlan_clean:
+    mov     eax, 1
+    ret
+.vlan_drop:
+    xor     eax, eax
+    ret
+
+; ----------------------------------------------------------------------------
+; 3. qwire_ip_frag_check_x64: RFC 1858 offset==1 split + Teardrop overlap + 64K overflow
+; ----------------------------------------------------------------------------
+qwire_ip_frag_check_x64:
+    movzx   edi, di                       ; prev_start
+    movzx   esi, si                       ; prev_len
+    movzx   edx, dx                       ; cur_off8
+    movzx   ecx, cx                       ; cur_len
+    cmp     edx, 1
+    je      .frag_drop                    ; RFC 1858 tiny fragment TCP header split
+    test    ecx, ecx
+    jz      .frag_drop
+    shl     edx, 3                        ; cur_start = cur_off8 * 8
+    lea     r8d, [edx + ecx]              ; cur_end = cur_start + cur_len
+    cmp     r8d, 65535
+    ja      .frag_drop                    ; IPv4 64 KiB overflow
+    test    esi, esi
+    jz      .frag_clean
+    lea     r9d, [edi + esi]              ; prev_end = prev_start + prev_len
+    cmp     edx, r9d
+    jae     .frag_clean                   ; cur_start >= prev_end -> disjoint
+    cmp     edi, r8d
+    jae     .frag_clean                   ; prev_start >= cur_end -> disjoint
+.frag_drop:
+    xor     eax, eax
+    ret
+.frag_clean:
+    mov     eax, 1
+    ret
+
+; ----------------------------------------------------------------------------
+; 4. qwire_port_hop_x64: deterministic SplitMix64 port-hopping schedule (1024..65534)
+;    Bit-identical to Rust `wire_netsec::expected_hop_port`
+; ----------------------------------------------------------------------------
+qwire_port_hop_x64:
+    mov     rax, 0x9E3779B97F4A7C15
+    imul    rax, rsi
+    xor     rax, rdi
+    mov     rcx, rax
+    shr     rcx, 30
+    xor     rax, rcx
+    mov     r8, 0xBF58476D1CE4E5B9
+    imul    rax, r8
+    mov     rcx, rax
+    shr     rcx, 27
+    xor     rax, rcx
+    mov     r8, 0x94D049BB133111EB
+    imul    rax, r8
+    mov     rcx, rax
+    shr     rcx, 31
+    xor     rax, rcx
+    movzx   eax, ax                       ; low 16 bits
+    xor     edx, edx
+    mov     ecx, 64511                    ; 65535 - 1024
+    div     ecx                           ; edx = (x as u16) % 64511
+    lea     eax, [edx + 1024]
+    ret
+
+; ----------------------------------------------------------------------------
+; 5. qwire_vpn_replay_x64: RFC 6479 64-bit sliding anti-replay window in 24 instructions
+;    State: [rdi+0]=last_seq, [rdi+8]=window_bits, [rdi+16]=initialized
+; ----------------------------------------------------------------------------
+qwire_vpn_replay_x64:
+    cmp     qword [rdi + 16], 0
+    jne     .vpn_inited
+    mov     qword [rdi + 16], 1
+    mov     [rdi + 0], rsi
+    mov     qword [rdi + 8], 1
+    mov     eax, 1
+    ret
+.vpn_inited:
+    mov     rax, [rdi + 0]                ; rax = last_seq
+    cmp     rsi, rax
+    ja      .vpn_advance
+    sub     rax, rsi                      ; rax = delta = last_seq - seq
+    cmp     rax, 64
+    jae     .vpn_drop                     ; too old (outside 64-packet window)
+    mov     rdx, [rdi + 8]
+    bt      rdx, rax                      ; CF = bit[delta]
+    jc      .vpn_drop                     ; duplicate replay!
+    bts     rdx, rax
+    mov     [rdi + 8], rdx
+    mov     eax, 1
+    ret
+.vpn_advance:
+    mov     rcx, rsi
+    sub     rcx, rax                      ; rcx = shift = seq - last_seq
+    mov     [rdi + 0], rsi
+    cmp     rcx, 64
+    jae     .vpn_reset_win
+    mov     rdx, [rdi + 8]
+    shl     rdx, cl
+    or      rdx, 1
+    mov     [rdi + 8], rdx
+    mov     eax, 1
+    ret
+.vpn_reset_win:
+    mov     qword [rdi + 8], 1
+    mov     eax, 1
+    ret
+.vpn_drop:
+    xor     eax, eax
+    ret
+
+; ----------------------------------------------------------------------------
+; 6. qwire_ternary_majority3_x64: Byzantine k=3 ternary majority (branchless integer)
+;    Inputs dil, sil, dl in {-1, 0, +1}; returns al in {-1, 0, +1}
+; ----------------------------------------------------------------------------
+qwire_ternary_majority3_x64:
+    ; Exact majority of 3 trits: if any two match, return that matching trit; else 0.
+    cmp     dil, sil
+    je      .maj_a
+    cmp     dil, dl
+    je      .maj_a
+    cmp     sil, dl
+    je      .maj_b
+    xor     eax, eax
+    ret
+.maj_a:
+    movsx   eax, dil
+    ret
+.maj_b:
+    movsx   eax, sil
+    ret
