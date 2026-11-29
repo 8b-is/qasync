@@ -19,6 +19,6 @@ pub mod squad;
 pub use l7_maze::{render_l7_maze_html, render_l7_maze_markdown, L7MazeResponse, MAX_L7_MAZE_BYTES};
 pub use ring_ebpf::{AttackVector, RingEbpfBridge, RingEbpfEvent64};
 pub use squad::{
-    AdvisoryProposal, BpfWeightUpdate80, QuartermasterAgent, QuartermasterDecision, ScoutAgent,
-    ScoutReport64, ScribeAgent, SquadCoordinator, SQUAD_QUORUM_MIN,
+    AdvisoryProposal, BpfWeightUpdate80, QuartermasterAgent, QuartermasterDecision, QuorumVerifier,
+    ScoutAgent, ScoutReport64, ScribeAgent, SquadCoordinator, VerifiedQuorumMask, SQUAD_QUORUM_MIN,
 };

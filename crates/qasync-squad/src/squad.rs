@@ -75,6 +75,73 @@ pub enum QuartermasterDecision {
     RefusedInvalidBase243Weights,
     RefusedMalaBoundExceeded,
     RefusedSealMismatch,
+    RefusedEpochRollback,
+}
+
+/// Sealed, unforgeable quorum proof token (`FAMILY_CONTEXT.md` §6).
+/// Private fields guarantee it can ONLY be minted via `VerifiedQuorumMask::verify(...)`
+/// through a `QuorumVerifier` verifying `>= 3-of-4` witness signatures over the exact
+/// `AdvisoryProposal` (impossible to forge a raw `u8` bitmask at compile time!).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedQuorumMask {
+    epoch_id: u32,
+    proposal_seal_0x62: u32,
+    witness_mask: u8,
+}
+
+impl VerifiedQuorumMask {
+    #[inline(always)]
+    pub const fn witness_mask(self) -> u8 {
+        self.witness_mask
+    }
+
+    #[inline(always)]
+    pub const fn epoch_id(self) -> u32 {
+        self.epoch_id
+    }
+
+    /// Evaluates up to 4 witness signatures `[Option<[u8; 64]>; 4]` (corresponding to `ns1..ns4`)
+    /// using `verifier` over the exact canonical signing transcript of `proposal`.
+    /// Returns `Some(VerifiedQuorumMask)` iff `>= SQUAD_QUORUM_MIN` (`3-of-4`) verify!
+    pub fn verify<V: QuorumVerifier>(
+        verifier: &V,
+        proposal: &AdvisoryProposal,
+        witness_sigs: &[Option<[u8; 64]>; 4],
+    ) -> Option<Self> {
+        let mut mask = 0u8;
+        let mut idx = 0u8;
+        while (idx as usize) < 4 {
+            if let Some(ref sig) = witness_sigs[idx as usize] {
+                if verifier.verify_witness_ed25519(idx, proposal, sig) {
+                    mask |= 1u8 << idx;
+                }
+            }
+            idx += 1;
+        }
+        if mask.count_ones() >= SQUAD_QUORUM_MIN {
+            Some(Self {
+                epoch_id: proposal.epoch_id,
+                proposal_seal_0x62: proposal.proposal_seal_0x62,
+                witness_mask: mask,
+            })
+        } else {
+            None
+        }
+    }
+}
+
+/// Pluggable `#![no_std]` cryptographic verifier for `ns1..ns4` continental Ed25519 witnesses.
+/// Keeps `qasync-squad` 0-dependency while binding `VerifiedQuorumMask` to real RFC 8032 Ed25519
+/// verification in host / kernel / AyeFire deployments.
+pub trait QuorumVerifier {
+    /// Returns `true` iff `sig64` is a valid Ed25519 signature by continental witness `witness_idx`
+    /// (`0..=3` for `ns1..ns4`) over `proposal`.
+    fn verify_witness_ed25519(
+        &self,
+        witness_idx: u8,
+        proposal: &AdvisoryProposal,
+        sig64: &[u8; 64],
+    ) -> bool;
 }
 
 // ----------------------------------------------------------------------------
@@ -207,11 +274,12 @@ impl ScribeAgent {
 }
 
 // ----------------------------------------------------------------------------
-// Agent 3: QuartermasterAgent (3-of-4 Quorum Gate for RO BPF Map & Tarpit Toggle)
+// Agent 3: QuartermasterAgent (Unforgeable 3-of-4 Quorum Token + Monotonic Epoch)
 // ----------------------------------------------------------------------------
 pub struct QuartermasterAgent {
     pub active_weights80: [u8; 80],
     pub tarpit_lane_enabled: bool,
+    pub last_applied_epoch: u32,
     pub updates_applied: u64,
     pub updates_refused: u64,
 }
@@ -227,25 +295,37 @@ impl QuartermasterAgent {
         Self {
             active_weights80: Observer80B::new_uniform_pos().weights_packed,
             tarpit_lane_enabled: false,
+            last_applied_epoch: 0,
             updates_applied: 0,
             updates_refused: 0,
         }
     }
 
-    /// Evaluates a `ScribeAgent` proposal under strict `>= 3-of-4` Ed25519 witness quorum bitmask
-    /// (bits 0..4 represent `ns1..ns4`), Base-243 byte-domain validity, `mala_step < 108`, and
+    /// Evaluates a `ScribeAgent` proposal under a type-level sealed `VerifiedQuorumMask`
+    /// (`>= 3-of-4` Ed25519 witness signatures), monotonic `epoch_id > last_applied_epoch`
+    /// anti-rollback, Base-243 byte-domain validity (`<= 242`), `mala_step < 108`, and
     /// Gate-0x62 seal verification.
     pub fn authorize_and_apply(
         &mut self,
         proposal: &AdvisoryProposal,
-        quorum_witness_mask: u8,
+        verified_quorum: Option<VerifiedQuorumMask>,
     ) -> QuartermasterDecision {
         if proposal.mala_step >= MALA_EXIT_MOD {
             self.updates_refused = self.updates_refused.saturating_add(1);
             return QuartermasterDecision::RefusedMalaBoundExceeded;
         }
-        let valid_witnesses = (quorum_witness_mask & 0x0F).count_ones();
-        if valid_witnesses < SQUAD_QUORUM_MIN {
+        if proposal.epoch_id <= self.last_applied_epoch {
+            self.updates_refused = self.updates_refused.saturating_add(1);
+            return QuartermasterDecision::RefusedEpochRollback;
+        }
+        let Some(qmask) = verified_quorum else {
+            self.updates_refused = self.updates_refused.saturating_add(1);
+            return QuartermasterDecision::RefusedInsufficientQuorum;
+        };
+        if qmask.epoch_id != proposal.epoch_id
+            || qmask.proposal_seal_0x62 != proposal.proposal_seal_0x62
+            || (qmask.witness_mask & 0x0F).count_ones() < SQUAD_QUORUM_MIN
+        {
             self.updates_refused = self.updates_refused.saturating_add(1);
             return QuartermasterDecision::RefusedInsufficientQuorum;
         }
@@ -265,13 +345,14 @@ impl QuartermasterAgent {
 
         self.active_weights80 = proposal.proposed_weights80;
         self.tarpit_lane_enabled = proposal.enable_tarpit_lane;
+        self.last_applied_epoch = proposal.epoch_id;
         self.updates_applied = self.updates_applied.saturating_add(1);
 
         QuartermasterDecision::Applied(BpfWeightUpdate80 {
             epoch_id: proposal.epoch_id,
             weights_packed: self.active_weights80,
             tarpit_lane_enabled: self.tarpit_lane_enabled,
-            quorum_witness_mask: quorum_witness_mask & 0x0F,
+            quorum_witness_mask: qmask.witness_mask & 0x0F,
             seal_0x62: expected_seal,
         })
     }
@@ -304,8 +385,13 @@ impl<const RING_CAP: usize> SquadCoordinator<RING_CAP> {
     }
 
     /// Runs one bounded tick of the 3-agent pipeline:
-    /// `RingEbpfBridge -> ScoutAgent -> PipelineChannel -> ScribeAgent -> QuartermasterAgent`.
-    pub fn tick_once(&mut self, quorum_witness_mask: u8) -> Option<QuartermasterDecision> {
+    /// `RingEbpfBridge -> ScoutAgent -> PipelineChannel -> ScribeAgent -> QuartermasterAgent`,
+    /// verifying `>= 3-of-4` witness signatures via `verifier` into a sealed `VerifiedQuorumMask`.
+    pub fn tick_once<V: QuorumVerifier>(
+        &mut self,
+        verifier: &V,
+        witness_sigs: &[Option<[u8; 64]>; 4],
+    ) -> Option<QuartermasterDecision> {
         // Stage 1: Scout drains 1 event from Ring-eBPF and pushes ScoutReport64 to Scribe
         if let Some(ev) = self.wire_bridge.poll_event() {
             if let Some(report) = self.scout.process_event(&ev) {
@@ -316,10 +402,14 @@ impl<const RING_CAP: usize> SquadCoordinator<RING_CAP> {
             }
         }
 
-        // Stage 2 & 3: Scribe distills advisory and submits to Quartermaster quorum gate
+        // Stage 2 & 3: Scribe distills advisory and submits with sealed VerifiedQuorumMask
         if let Some((report, _woken)) = self.scout_to_scribe.recv_and_wake() {
             let proposal = self.scribe.distill_advisory(&report);
-            return Some(self.quartermaster.authorize_and_apply(&proposal, quorum_witness_mask));
+            let verified_quorum = VerifiedQuorumMask::verify(verifier, &proposal, witness_sigs);
+            return Some(
+                self.quartermaster
+                    .authorize_and_apply(&proposal, verified_quorum),
+            );
         }
         None
     }
