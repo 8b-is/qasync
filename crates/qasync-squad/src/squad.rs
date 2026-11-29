@@ -365,10 +365,10 @@ impl QuartermasterAgent {
             self.updates_refused = self.updates_refused.saturating_add(1);
             return QuartermasterDecision::RefusedInvalidBase243Weights;
         }
-        let expected_seal =
-            ((fnv1a_gate0x62(&proposal.proposed_weights80) ^ (proposal.epoch_id & 0x00FF_FFFF))
-                & 0x00FF_FFFF)
-                | 0x6200_0000;
+        let expected_seal = ((fnv1a_gate0x62(&proposal.proposed_weights80)
+            ^ (proposal.epoch_id & 0x00FF_FFFF))
+            & 0x00FF_FFFF)
+            | 0x6200_0000;
         if proposal.proposal_seal_0x62 != expected_seal {
             self.updates_refused = self.updates_refused.saturating_add(1);
             return QuartermasterDecision::RefusedSealMismatch;

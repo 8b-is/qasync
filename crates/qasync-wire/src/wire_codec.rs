@@ -271,7 +271,7 @@ pub fn triad_encode<const N: usize>(
         }
     }
 
-    let pack5_len = (N + 4) / 5;
+    let pack5_len = N.div_ceil(5);
     if rle_len < pack5_len && rle_len <= out.len() {
         out[..rle_len].copy_from_slice(&rle[..rle_len]);
         return Some((true, rle_len));

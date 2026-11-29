@@ -4,8 +4,8 @@
 
 use qasync_squad::{
     render_l7_maze_html, render_l7_maze_markdown, AdvisoryProposal, AttackVector,
-    QuartermasterDecision, QuorumVerifier, RingEbpfEvent64, ScoutAgent, ScoutReport64,
-    ScribeAgent, SquadCoordinator, VerifiedQuorumMask,
+    QuartermasterDecision, QuorumVerifier, RingEbpfEvent64, ScoutAgent, ScoutReport64, ScribeAgent,
+    SquadCoordinator, VerifiedQuorumMask,
 };
 use qasync_wire::wire_ioam::build_hop_proof;
 use qasync_wire::wire_tarpit::{TarpitCursor, MALA_EXIT_MOD};
@@ -21,8 +21,8 @@ impl MockEd25519QuorumVerifier {
         let transcript = proposal.signing_transcript();
         let mut sig = [0u8; 64];
         for lane in 0usize..8 {
-            let mut h: u64 = 0xcbf2_9ce4_8422_2325u64
-                ^ ((lane as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let mut h: u64 =
+                0xcbf2_9ce4_8422_2325u64 ^ ((lane as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
             let prime: u64 = 0x0000_0100_0000_01b3;
             h ^= witness_idx as u64;
             h = h.wrapping_mul(prime);
@@ -230,7 +230,9 @@ fn quartermaster_refuses_sentinel_weights_forged_seal_and_mala_overflow() {
     let sigs_sentinel = MockEd25519QuorumVerifier::sign_quorum_4of4(&p_sentinel);
     let q_sentinel = VerifiedQuorumMask::verify(&verifier, &p_sentinel, &sigs_sentinel);
     assert_eq!(
-        coord.quartermaster.authorize_and_apply(&p_sentinel, q_sentinel),
+        coord
+            .quartermaster
+            .authorize_and_apply(&p_sentinel, q_sentinel),
         QuartermasterDecision::RefusedInvalidBase243Weights
     );
 

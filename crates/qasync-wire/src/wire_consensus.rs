@@ -13,13 +13,12 @@ pub fn ternary_majority(votes: &[Trit]) -> Trit {
     }
     let quorum = (k / 2) + 1;
     let mut neg = 0usize;
-    let mut zero = 0usize;
     let mut pos = 0usize;
     let mut i = 0usize;
     while i < k {
         match votes[i] {
             Trit::Neg => neg += 1,
-            Trit::Zero => zero += 1,
+            Trit::Zero => {}
             Trit::Pos => pos += 1,
         }
         i += 1;
@@ -28,8 +27,6 @@ pub fn ternary_majority(votes: &[Trit]) -> Trit {
         Trit::Pos
     } else if neg >= quorum {
         Trit::Neg
-    } else if zero >= quorum {
-        Trit::Zero
     } else {
         Trit::Zero
     }

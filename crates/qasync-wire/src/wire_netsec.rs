@@ -60,7 +60,11 @@ impl<const MAX_PENDING: usize> DnsPoisonGuard<MAX_PENDING> {
                 active: false,
             }; MAX_PENDING],
             mismatch_streak: 0,
-            spray_threshold: if spray_threshold == 0 { 1 } else { spray_threshold },
+            spray_threshold: if spray_threshold == 0 {
+                1
+            } else {
+                spray_threshold
+            },
         }
     }
 
@@ -79,7 +83,11 @@ impl<const MAX_PENDING: usize> DnsPoisonGuard<MAX_PENDING> {
 
     /// Validates an incoming DNS response against outstanding queries (exact TXID, ephemeral
     /// port, resolver IP, qname, bailiwick zone, DNSSEC) and detects Kaminsky TXID spray floods.
-    pub fn validate_response(&mut self, resp: &DnsResponseMeta, require_dnssec: bool) -> (Trit, DnsVerdict) {
+    pub fn validate_response(
+        &mut self,
+        resp: &DnsResponseMeta,
+        require_dnssec: bool,
+    ) -> (Trit, DnsVerdict) {
         let mut matched_idx = None;
         let mut i = 0usize;
         while i < MAX_PENDING {
@@ -538,7 +546,11 @@ const fn is_vlan_ethertype(et: u16) -> bool {
 
 /// Detects 802.1Q / 802.1ad VLAN double-tagging hopping attacks on access ports where
 /// stacked VLAN tags (`0x8100` / `0x88A8`) are disallowed.
-pub const fn check_vlan_double_tag(ethertype_outer: u16, ethertype_inner: u16, allow_qinq: bool) -> (Trit, L2L3AttackVerdict) {
+pub const fn check_vlan_double_tag(
+    ethertype_outer: u16,
+    ethertype_inner: u16,
+    allow_qinq: bool,
+) -> (Trit, L2L3AttackVerdict) {
     if !allow_qinq && is_vlan_ethertype(ethertype_outer) && is_vlan_ethertype(ethertype_inner) {
         (Trit::Neg, L2L3AttackVerdict::DropVlanDoubleTagHop)
     } else {

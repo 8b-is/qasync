@@ -67,9 +67,19 @@ pub enum GateDecision {
 /// Pluggable zero-alloc streaming PQ verifier (wolfSPDM / wolfCOSE / SPHINCS+ / ML-DSA chunked).
 pub trait StreamingPqVerifier {
     /// Constant-time keyed tag verification over `(epoch_key, obs_proof || payload_res)`.
-    fn verify_aead_tag(&mut self, session_key: &[u8; 32], compressed_wire: &[u8], tag: &[u8; 16]) -> bool;
+    fn verify_aead_tag(
+        &mut self,
+        session_key: &[u8; 32],
+        compressed_wire: &[u8],
+        tag: &[u8; 16],
+    ) -> bool;
     /// Incremental streaming PQ signature chunk verification (only invoked on `tau = +1`).
-    fn verify_pq_chunk(&mut self, session_key: &[u8; 32], compressed_wire: &[u8], pq_chunk: &[u8]) -> bool;
+    fn verify_pq_chunk(
+        &mut self,
+        session_key: &[u8; 32],
+        compressed_wire: &[u8],
+        pq_chunk: &[u8],
+    ) -> bool;
 }
 
 /// Deterministic keyed FNV-1a-128 MAC for Milestone 1 zero-alloc header/seal testing
@@ -206,7 +216,10 @@ mod tests {
     #[test]
     fn test_tau_neg_drops_without_touching_pq_verifier_and_forged_header_rejected() {
         let mut arena = TocArena::new(7, PqLevel::Level1, [0x42u8; 32]);
-        let mut v = CountingVerifier { aead_calls: 0, pq_calls: 0 };
+        let mut v = CountingVerifier {
+            aead_calls: 0,
+            pq_calls: 0,
+        };
 
         // 1. Forged header claiming tau=+1 with wrong tag MUST be rejected!
         let forged = TocHeader {
@@ -224,7 +237,14 @@ mod tests {
         bad_frame[10] = 250;
         let vtau_bad = evaluate_local_verified_tau(&arena, &bad_frame);
         assert_eq!(vtau_bad.tau(), Trit::Neg);
-        let dec = gate_verify(&mut arena, vtau_bad, b"res", &[0x62; 16], &[0x62; 8], &mut v);
+        let dec = gate_verify(
+            &mut arena,
+            vtau_bad,
+            b"res",
+            &[0x62; 16],
+            &[0x62; 8],
+            &mut v,
+        );
         assert_eq!(dec, GateDecision::DropBeforePq);
         assert_eq!(v.aead_calls, 0);
         assert_eq!(v.pq_calls, 0);
@@ -233,7 +253,14 @@ mod tests {
         let mut good = forged;
         good.header_auth_tag = compute_header_auth_tag(&arena.session_key, &good);
         let vtau_good = authenticate_header_tau(&arena, &good).expect("valid auth tag");
-        let dec2 = gate_verify(&mut arena, vtau_good, b"res", &[0x62; 16], &[0x62; 8], &mut v);
+        let dec2 = gate_verify(
+            &mut arena,
+            vtau_good,
+            b"res",
+            &[0x62; 16],
+            &[0x62; 8],
+            &mut v,
+        );
         assert_eq!(dec2, GateDecision::FastPathFullPq);
         assert_eq!(v.aead_calls, 1);
         assert_eq!(v.pq_calls, 1);
@@ -243,7 +270,10 @@ mod tests {
         let mut enc = [0u8; 128];
         let (mode, len) = encode_residuals(&arena.predictor, &stream, &mut enc).unwrap();
         assert_eq!(mode, CodecMode::RleZero);
-        assert!(len < 20, "predictable stream must compress far below 1.585 bits/trit");
+        assert!(
+            len < 20,
+            "predictable stream must compress far below 1.585 bits/trit"
+        );
         let mut dec_trits = [Trit::Zero; 100];
         let n = decode_residuals(&arena.predictor, mode, &enc[..len], 100, &mut dec_trits).unwrap();
         assert_eq!(n, 100);
@@ -253,7 +283,10 @@ mod tests {
         assert_eq!(arena.controller.current_level(), PqLevel::Level1);
         let _ = arena.controller.record(Trit::Zero, false);
         let _ = arena.controller.record(Trit::Zero, false);
-        assert_eq!(arena.controller.record(Trit::Neg, false), Some(PqLevel::Level3));
+        assert_eq!(
+            arena.controller.record(Trit::Neg, false),
+            Some(PqLevel::Level3)
+        );
 
         // 6. Single-call epoch zeroize
         arena.zeroize();

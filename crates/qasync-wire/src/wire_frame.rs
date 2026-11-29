@@ -104,7 +104,11 @@ impl<'a> BitReader<'a> {
 }
 
 /// Encodes a slice of trits terminated by a unary hierarchy `NativeMarker` (zero length fields!).
-pub fn encode_native_ternary(trits: &[Trit], end_marker: NativeMarker, out: &mut [u8]) -> Option<usize> {
+pub fn encode_native_ternary(
+    trits: &[Trit],
+    end_marker: NativeMarker,
+    out: &mut [u8],
+) -> Option<usize> {
     let mut w = BitWriter::new(out);
     for &t in trits {
         if !w.push_trit(t) {
@@ -207,7 +211,11 @@ impl SspTrailer {
     #[inline(always)]
     const fn sign_ext_nibble(n: u8) -> i8 {
         let v = (n & 0x0F) as i8;
-        if v >= 8 { v - 16 } else { v }
+        if v >= 8 {
+            v - 16
+        } else {
+            v
+        }
     }
 
     #[inline(always)]
@@ -225,7 +233,10 @@ impl SspTrailer {
 /// Reads prior flow membrane potential from the packet, integrates the header currents with
 /// integer leak (`v >> 1`), emits spike trust trit `tau`, and returns the updated 2-byte trailer.
 /// Router flow-table entries required: **0**!
-pub fn stateless_ssp_lif_step(header64: &[u8; 64], incoming_trailer: SspTrailer) -> (Trit, SspTrailer) {
+pub fn stateless_ssp_lif_step(
+    header64: &[u8; 64],
+    incoming_trailer: SspTrailer,
+) -> (Trit, SspTrailer) {
     let prev = incoming_trailer.unpack();
     let mut next = [0i8; 4];
     let mut spikes = 0i32;

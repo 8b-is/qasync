@@ -76,14 +76,15 @@ impl<T: Copy, const N: usize> Default for SpscRing<T, N> {
 }
 
 impl<T: Copy, const N: usize> SpscRing<T, N> {
-    const ASSERT_POWER_OF_TWO: () = assert!(
-        N >= 2 && (N & (N - 1)) == 0,
-        "Ring capacity N must be a power of two >= 2"
-    );
     const MASK: usize = N - 1;
 
     pub const fn new() -> Self {
-        let _ = Self::ASSERT_POWER_OF_TWO;
+        const {
+            assert!(
+                N >= 2 && (N & (N - 1)) == 0,
+                "Ring capacity N must be a power of two >= 2"
+            );
+        }
         Self {
             head: CachePadded(AtomicUsize::new(0)),
             tail: CachePadded(AtomicUsize::new(0)),

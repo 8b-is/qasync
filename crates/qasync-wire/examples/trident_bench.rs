@@ -61,7 +61,8 @@ fn main() {
         for _ in 0..ITERS {
             let n = encode_native_ternary(black_box(&src), NativeMarker::CapsuleEnd, &mut wire)
                 .unwrap();
-            let (cnt, _marker) = decode_native_ternary(black_box(&wire[..n]), &mut decoded).unwrap();
+            let (cnt, _marker) =
+                decode_native_ternary(black_box(&wire[..n]), &mut decoded).unwrap();
             acc = acc.wrapping_add(cnt);
         }
         let elapsed_ns = t0.elapsed().as_nanos();
@@ -168,13 +169,13 @@ fn main() {
 
         // Sparse 24-tile model (z >= 0.50): 6 all-zero tiles (0-op skip) + 18 sparse active tiles
         let mut groups = [[Trit::Zero; 128]; 24];
-        for t in 6..24 {
+        for tile in groups.iter_mut().skip(6) {
             for b in 0..12 {
                 let off = b * 8;
-                groups[t][off] = Trit::Pos;
-                groups[t][off + 3] = Trit::Pos;
-                groups[t][off + 5] = Trit::Pos;
-                groups[t][off + 6] = Trit::Neg;
+                tile[off] = Trit::Pos;
+                tile[off + 3] = Trit::Pos;
+                tile[off + 5] = Trit::Pos;
+                tile[off + 6] = Trit::Neg;
             }
         }
         let img = compile_xdna24_image(&groups, 64);

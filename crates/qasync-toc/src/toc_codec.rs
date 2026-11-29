@@ -91,7 +91,7 @@ pub fn encode_residuals(
         }
     }
 
-    let pack5_len = (input.len() + 4) / 5;
+    let pack5_len = input.len().div_ceil(5);
     if rle_len < pack5_len && rle_len <= out.len() {
         out[..rle_len].copy_from_slice(&rle_buf[..rle_len]);
         return Some((CodecMode::RleZero, rle_len));

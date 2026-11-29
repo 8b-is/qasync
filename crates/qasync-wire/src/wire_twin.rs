@@ -7,7 +7,12 @@ use crate::{Trit, WireArena};
 /// and adjusts `arena.twin_threshold` in a closed control loop:
 /// - Anomaly (`tau = -1`) tightens threshold (+1, capped at +8)
 /// - Calm (`tau = +1`) relaxes threshold (-1, floored at -4)
-pub fn twin_closed_loop_step(arena: &mut WireArena, block_idx: usize, byte_slot: usize, tau: Trit) -> i16 {
+pub fn twin_closed_loop_step(
+    arena: &mut WireArena,
+    block_idx: usize,
+    byte_slot: usize,
+    tau: Trit,
+) -> i16 {
     let bi = block_idx & 15;
     let si = byte_slot & 63;
     let cur = arena.twin_blocks[bi].bytes[si];

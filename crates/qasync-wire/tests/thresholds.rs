@@ -26,7 +26,10 @@ fn threshold_static_sizes_and_single_memset_zeroize() {
     arena.pq_work_ram[5119] = 0xAD;
     assert!(!arena.is_all_zero());
     arena.zeroize();
-    assert!(arena.is_all_zero(), "WireArena::zeroize() MUST scrub every byte to 0");
+    assert!(
+        arena.is_all_zero(),
+        "WireArena::zeroize() MUST scrub every byte to 0"
+    );
 }
 
 #[test]
@@ -46,7 +49,10 @@ fn threshold_zero_router_state_across_10000_ssp_flows() {
             }
         }
     }
-    assert_eq!(router_flow_table_entries, 0, "SSP must hold 0 router flow-table entries");
+    assert_eq!(
+        router_flow_table_entries, 0,
+        "SSP must hold 0 router flow-table entries"
+    );
     assert!(active_spikes > 0);
 }
 
@@ -180,7 +186,7 @@ fn threshold_trilane_hqc_lethe_ioam_merkle_ctc_and_twin() {
     let mut ctc = CtcSentinel::new();
     assert!(!ctc.observe_ipd(1500, 1000, 100)); // window 1
     assert!(!ctc.observe_ipd(1550, 1000, 100)); // window 2
-    assert!(ctc.observe_ipd(1600, 1000, 100));  // window 3 -> ALARM!
+    assert!(ctc.observe_ipd(1600, 1000, 100)); // window 3 -> ALARM!
 
     // 4. QS-CDT ternary digital twin closed-loop threshold tightening
     let mut arena = WireArena::new(1);

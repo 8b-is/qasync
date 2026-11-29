@@ -154,7 +154,10 @@ fn attack_arp_spoofing_gateway_hijack_and_mac_flapping() {
             is_reply: true,
             is_gratuitous: false,
         };
-        assert_eq!(arp.inspect(&pkt), (Trit::Neg, ArpVerdict::DropInvalidSenderMac));
+        assert_eq!(
+            arp.inspect(&pkt),
+            (Trit::Neg, ArpVerdict::DropInvalidSenderMac)
+        );
     }
 
     // (b) MITM attempting to hijack pinned default gateway MAC -> DropGatewayHijack!
@@ -165,7 +168,10 @@ fn attack_arp_spoofing_gateway_hijack_and_mac_flapping() {
         is_reply: true,
         is_gratuitous: false,
     };
-    assert_eq!(arp.inspect(&hijack), (Trit::Neg, ArpVerdict::DropGatewayHijack));
+    assert_eq!(
+        arp.inspect(&hijack),
+        (Trit::Neg, ArpVerdict::DropGatewayHijack)
+    );
 
     // (c) Legitimate host learns binding cleanly
     let learn = ArpPacket {
@@ -185,7 +191,10 @@ fn attack_arp_spoofing_gateway_hijack_and_mac_flapping() {
         is_reply: true,
         is_gratuitous: true,
     };
-    assert_eq!(arp.inspect(&grat), (Trit::Neg, ArpVerdict::DropGratuitousOverwrite));
+    assert_eq!(
+        arp.inspect(&grat),
+        (Trit::Neg, ArpVerdict::DropGratuitousOverwrite)
+    );
 
     // (e) Non-gratuitous ARP reply with mismatched MAC -> DropMacFlap!
     let flap = ArpPacket {
@@ -227,9 +236,18 @@ fn attack_vpn_replay_session_hijack_and_split_tunnel_leak() {
     );
 
     // (c) Normal + out-of-order within 64-packet window succeed
-    assert_eq!(vpn.check_packet(spi, peer, 10, true), (Trit::Pos, VpnVerdict::Admit));
-    assert_eq!(vpn.check_packet(spi, peer, 15, true), (Trit::Pos, VpnVerdict::Admit));
-    assert_eq!(vpn.check_packet(spi, peer, 12, true), (Trit::Pos, VpnVerdict::Admit));
+    assert_eq!(
+        vpn.check_packet(spi, peer, 10, true),
+        (Trit::Pos, VpnVerdict::Admit)
+    );
+    assert_eq!(
+        vpn.check_packet(spi, peer, 15, true),
+        (Trit::Pos, VpnVerdict::Admit)
+    );
+    assert_eq!(
+        vpn.check_packet(spi, peer, 12, true),
+        (Trit::Pos, VpnVerdict::Admit)
+    );
 
     // (d) Exact duplicate replay (seq 12 or 15) MUST drop!
     assert_eq!(
@@ -242,7 +260,10 @@ fn attack_vpn_replay_session_hijack_and_split_tunnel_leak() {
     );
 
     // (e) Advance sequence to 100, then replay ancient seq 30 (delta = 70 >= 64) -> DropReplayTooOld!
-    assert_eq!(vpn.check_packet(spi, peer, 100, true), (Trit::Pos, VpnVerdict::Admit));
+    assert_eq!(
+        vpn.check_packet(spi, peer, 100, true),
+        (Trit::Pos, VpnVerdict::Admit)
+    );
     assert_eq!(
         vpn.check_packet(spi, peer, 30, true),
         (Trit::Neg, VpnVerdict::DropReplayTooOld)
@@ -286,7 +307,12 @@ fn attack_port_hopping_and_multihop_mesh_tampering() {
 
     // Valid 4-hop chain passes
     assert_eq!(
-        verify_mesh_hop_chain(&genesis, &[p1, p2, p3, p4], &[1, 2, 3, 4], &[s1, s2, s3, s4]),
+        verify_mesh_hop_chain(
+            &genesis,
+            &[p1, p2, p3, p4],
+            &[1, 2, 3, 4],
+            &[s1, s2, s3, s4]
+        ),
         (Trit::Pos, MeshHopVerdict::ValidChain)
     );
 
@@ -298,7 +324,12 @@ fn attack_port_hopping_and_multihop_mesh_tampering() {
 
     // Tamper 2: Reordered hops (p3 before p2) -> DropHopSkippedOrReordered
     assert_eq!(
-        verify_mesh_hop_chain(&genesis, &[p1, p3, p2, p4], &[1, 2, 3, 4], &[s1, s2, s3, s4]),
+        verify_mesh_hop_chain(
+            &genesis,
+            &[p1, p3, p2, p4],
+            &[1, 2, 3, 4],
+            &[s1, s2, s3, s4]
+        ),
         (Trit::Neg, MeshHopVerdict::DropHopSkippedOrReordered)
     );
 
@@ -332,7 +363,12 @@ fn attack_port_hopping_and_multihop_mesh_tampering() {
     assert_eq!(p2_safe.tau(), Trit::Neg);
     let p2_illegal_resurrect = build_hop_proof(Trit::Pos, 15, 2, &meta, &s2, &p1_drop);
     assert_eq!(
-        verify_mesh_hop_chain(&genesis, &[p1_drop, p2_illegal_resurrect], &[1, 2], &[s1, s2]),
+        verify_mesh_hop_chain(
+            &genesis,
+            &[p1_drop, p2_illegal_resurrect],
+            &[1, 2],
+            &[s1, s2]
+        ),
         (Trit::Neg, MeshHopVerdict::DropUnauthorizedResurrection)
     );
 }
@@ -347,29 +383,71 @@ fn attack_port_knocking_sequence_scan_noise_expiry_and_replay() {
     let scanner = [203, 0, 113, 55];
 
     // (a) Port scanner hitting random ports + interleaved noise resets state every time
-    assert_eq!(pk.knock(scanner, 7001, 10, 1), (Trit::Zero, KnockVerdict::Progress(1)));
-    assert_eq!(pk.knock(scanner, 22, 11, 1), (Trit::Neg, KnockVerdict::ResetInvalidOrScan));
+    assert_eq!(
+        pk.knock(scanner, 7001, 10, 1),
+        (Trit::Zero, KnockVerdict::Progress(1))
+    );
+    assert_eq!(
+        pk.knock(scanner, 22, 11, 1),
+        (Trit::Neg, KnockVerdict::ResetInvalidOrScan)
+    );
     // Trying step 2 after scan noise MUST fail because state reset to 0!
-    assert_eq!(pk.knock(scanner, 8815, 12, 1), (Trit::Neg, KnockVerdict::ResetInvalidOrScan));
+    assert_eq!(
+        pk.knock(scanner, 8815, 12, 1),
+        (Trit::Neg, KnockVerdict::ResetInvalidOrScan)
+    );
 
     // (b) Expired time window resets knock sequence
-    assert_eq!(pk.knock(client, 7001, 100, 1), (Trit::Zero, KnockVerdict::Progress(1)));
-    assert_eq!(pk.knock(client, 8815, 700, 1), (Trit::Neg, KnockVerdict::ExpiredWindow));
+    assert_eq!(
+        pk.knock(client, 7001, 100, 1),
+        (Trit::Zero, KnockVerdict::Progress(1))
+    );
+    assert_eq!(
+        pk.knock(client, 8815, 700, 1),
+        (Trit::Neg, KnockVerdict::ExpiredWindow)
+    );
 
     // (c) Valid exact 4-port knock sequence within 500-tick window unlocks SPA!
-    assert_eq!(pk.knock(client, 7001, 1000, 1), (Trit::Zero, KnockVerdict::Progress(1)));
-    assert_eq!(pk.knock(client, 8815, 1050, 1), (Trit::Zero, KnockVerdict::Progress(2)));
-    assert_eq!(pk.knock(client, 9443, 1100, 1), (Trit::Zero, KnockVerdict::Progress(3)));
-    assert_eq!(pk.knock(client, 6262, 1150, 1), (Trit::Pos, KnockVerdict::Unlocked));
+    assert_eq!(
+        pk.knock(client, 7001, 1000, 1),
+        (Trit::Zero, KnockVerdict::Progress(1))
+    );
+    assert_eq!(
+        pk.knock(client, 8815, 1050, 1),
+        (Trit::Zero, KnockVerdict::Progress(2))
+    );
+    assert_eq!(
+        pk.knock(client, 9443, 1100, 1),
+        (Trit::Zero, KnockVerdict::Progress(3))
+    );
+    assert_eq!(
+        pk.knock(client, 6262, 1150, 1),
+        (Trit::Pos, KnockVerdict::Unlocked)
+    );
 
     // (d) Replaying the exact same captured knock sequence with epoch 1 MUST be dropped!
-    assert_eq!(pk.knock(client, 7001, 1200, 1), (Trit::Neg, KnockVerdict::DropReplayEpoch));
+    assert_eq!(
+        pk.knock(client, 7001, 1200, 1),
+        (Trit::Neg, KnockVerdict::DropReplayEpoch)
+    );
 
     // (e) Fresh monotonic epoch 2 unlocks cleanly again
-    assert_eq!(pk.knock(client, 7001, 2000, 2), (Trit::Zero, KnockVerdict::Progress(1)));
-    assert_eq!(pk.knock(client, 8815, 2010, 2), (Trit::Zero, KnockVerdict::Progress(2)));
-    assert_eq!(pk.knock(client, 9443, 2020, 2), (Trit::Zero, KnockVerdict::Progress(3)));
-    assert_eq!(pk.knock(client, 6262, 2030, 2), (Trit::Pos, KnockVerdict::Unlocked));
+    assert_eq!(
+        pk.knock(client, 7001, 2000, 2),
+        (Trit::Zero, KnockVerdict::Progress(1))
+    );
+    assert_eq!(
+        pk.knock(client, 8815, 2010, 2),
+        (Trit::Zero, KnockVerdict::Progress(2))
+    );
+    assert_eq!(
+        pk.knock(client, 9443, 2020, 2),
+        (Trit::Zero, KnockVerdict::Progress(3))
+    );
+    assert_eq!(
+        pk.knock(client, 6262, 2030, 2),
+        (Trit::Pos, KnockVerdict::Unlocked)
+    );
 }
 
 // ============================================================================
@@ -434,7 +512,8 @@ fn attack_syn_fragment_flood_ctc_exfil_and_closed_loop_byzantine_response() {
     for i in 0u32..1_000 {
         let mut flood_hdr = [20u8; 64];
         flood_hdr[0] = (i & 0x3F) as u8;
-        if hqc_lethe_admit_fragment(&flood_hdr, &weights, Trit::Pos) == HqcAdmission::DropBeforeAlloc
+        if hqc_lethe_admit_fragment(&flood_hdr, &weights, Trit::Pos)
+            == HqcAdmission::DropBeforeAlloc
         {
             dropped_flood += 1;
         }
@@ -444,11 +523,14 @@ fn attack_syn_fragment_flood_ctc_exfil_and_closed_loop_byzantine_response() {
     // 2. Covert timing channel: benign +/- jitter does NOT alarm; sustained exfil alarms in 3 windows
     let mut ctc = CtcSentinel::new();
     for &ipd in &[980u64, 1020, 995, 1050, 950, 1010] {
-        assert!(!ctc.observe_ipd(ipd, 1000, 100), "benign jitter must not false-alarm");
+        assert!(
+            !ctc.observe_ipd(ipd, 1000, 100),
+            "benign jitter must not false-alarm"
+        );
     }
     assert!(!ctc.observe_ipd(1400, 1000, 100)); // window 1
     assert!(!ctc.observe_ipd(1450, 1000, 100)); // window 2
-    assert!(ctc.observe_ipd(1500, 1000, 100));  // window 3 -> IN-BAND ALARM
+    assert!(ctc.observe_ipd(1500, 1000, 100)); // window 3 -> IN-BAND ALARM
 
     // 3. Closed-loop defense: poisoned frame with sentinel 255 -> Byzantine k=3 consensus emits Neg ->
     //    TrustLane::Drop -> tightens WireArena twin threshold -> epoch zeroize wipes all 8 KiB cleanly!

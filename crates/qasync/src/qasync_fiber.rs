@@ -38,9 +38,9 @@ pub enum BudgetSource {
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct Context {
-    pub sp: usize,        // +0
-    pub bp: usize,        // +8
-    pub pc: usize,        // +16
+    pub sp: usize,          // +0
+    pub bp: usize,          // +8
+    pub pc: usize,          // +16
     pub callee: [usize; 5], // +24..+64: rbx, r12, r13, r14, r15
 }
 
@@ -48,9 +48,9 @@ pub struct Context {
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct Context {
-    pub sp: usize,          // +0
-    pub bp: usize,          // +8  (x29 / fp)
-    pub pc: usize,          // +16 (x30 / lr)
+    pub sp: usize,           // +0
+    pub bp: usize,           // +8  (x29 / fp)
+    pub pc: usize,           // +16 (x30 / lr)
     pub callee: [usize; 10], // +24..+104: x19..x28
 }
 

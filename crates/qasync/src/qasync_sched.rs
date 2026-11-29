@@ -34,6 +34,10 @@ pub struct SleepEntry {
     pub fiber_id: usize,
 }
 
+/// Error returned when inserting into a full [`SleepTree`].
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct SleepTreeFull;
+
 /// Zero-allocation fixed-capacity sleep queue (min-sorted on `wake_tick`).
 pub struct SleepTree<const MAX_SLEEP: usize> {
     entries: [Option<SleepEntry>; MAX_SLEEP],
@@ -62,12 +66,15 @@ impl<const MAX_SLEEP: usize> SleepTree<MAX_SLEEP> {
         self.len == 0
     }
 
-    pub fn insert(&mut self, wake_tick: u64, fiber_id: usize) -> Result<(), ()> {
+    pub fn insert(&mut self, wake_tick: u64, fiber_id: usize) -> Result<(), SleepTreeFull> {
         if self.len >= MAX_SLEEP {
-            return Err(());
+            return Err(SleepTreeFull);
         }
         let mut idx = self.len;
-        self.entries[idx] = Some(SleepEntry { wake_tick, fiber_id });
+        self.entries[idx] = Some(SleepEntry {
+            wake_tick,
+            fiber_id,
+        });
         self.len += 1;
 
         while idx > 0 {

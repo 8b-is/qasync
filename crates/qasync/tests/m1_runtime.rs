@@ -1,9 +1,9 @@
+use core::sync::atomic::{AtomicU64, Ordering};
 use qasync::{
     Arena, Backpressure, Fiber, FiberExit, FiberState, PinGuard, PipelineChannel, Record,
     RestartAction, Scheduler, SpscRing, Supervisor, SupervisorId, SupervisorPolicy,
     DEFAULT_ARENA_SIZE,
 };
-use core::sync::atomic::{AtomicU64, Ordering};
 
 struct SyncCell<T>(core::cell::UnsafeCell<T>);
 unsafe impl<T> Sync for SyncCell<T> {}
@@ -123,8 +123,20 @@ fn test_live_cooperative_fiber_switch_ping_pong_and_zeroize() {
 
         assert_eq!(COMPLETED_MSGS.load(Ordering::Acquire), LIVE_MSG_TARGET);
         // Both arenas must be scrubbed to all zeroes on exit!
-        assert!(fibers[0].as_ref().unwrap().arena.mem.iter().all(|&b| b == 0));
-        assert!(fibers[1].as_ref().unwrap().arena.mem.iter().all(|&b| b == 0));
+        assert!(fibers[0]
+            .as_ref()
+            .unwrap()
+            .arena
+            .mem
+            .iter()
+            .all(|&b| b == 0));
+        assert!(fibers[1]
+            .as_ref()
+            .unwrap()
+            .arena
+            .mem
+            .iter()
+            .all(|&b| b == 0));
     }
 }
 
@@ -141,14 +153,27 @@ fn test_arena_bump_zeroize_supervisor_and_pipeline_backpressure() {
     arena.zeroize();
     assert!(arena.mem.iter().all(|&b| b == 0));
 
-    let mut sup: Supervisor<4> = Supervisor::new(SupervisorId(7), SupervisorPolicy { max_restarts: 2 });
-    assert_eq!(sup.evaluate_exit(0, FiberExit::IsolationViolation), RestartAction::RestartClean);
-    assert_eq!(sup.evaluate_exit(0, FiberExit::ArenaExhausted), RestartAction::RestartClean);
-    assert_eq!(sup.evaluate_exit(0, FiberExit::Panicked), RestartAction::TeardownPipeline);
+    let mut sup: Supervisor<4> =
+        Supervisor::new(SupervisorId(7), SupervisorPolicy { max_restarts: 2 });
+    assert_eq!(
+        sup.evaluate_exit(0, FiberExit::IsolationViolation),
+        RestartAction::RestartClean
+    );
+    assert_eq!(
+        sup.evaluate_exit(0, FiberExit::ArenaExhausted),
+        RestartAction::RestartClean
+    );
+    assert_eq!(
+        sup.evaluate_exit(0, FiberExit::Panicked),
+        RestartAction::TeardownPipeline
+    );
     assert!(sup.is_aborted());
 
     let mut sup2: Supervisor<4> = Supervisor::new(SupervisorId(8), SupervisorPolicy::default());
-    assert_eq!(sup2.evaluate_exit(1, FiberExit::Refused), RestartAction::TeardownPipeline);
+    assert_eq!(
+        sup2.evaluate_exit(1, FiberExit::Refused),
+        RestartAction::TeardownPipeline
+    );
 
     let mut ch: PipelineChannel<Record<64>, 2, 4> = PipelineChannel::new();
     let r = Record::<64>::zeroed();
