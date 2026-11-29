@@ -1,0 +1,135 @@
+; ============================================================================
+; qasync-squad (`QTARP64X`) — Bare-Metal x86_64 Flat Assembler (`fasm`) Tarpit Maze Capsule
+; Zero-Alloc · Zero-Float (`FP_OPS = 0`) · Zero Syscalls · Bounded `mod 108` Exit
+;
+; Entrypoints (SysV AMD64 ABI):
+;   1. qtarpit_backoff_x64(edi = u32 next_step) -> eax = (next_step + 1)^2 * 16
+;   2. qtarpit_step_tile64_x64(rdi = u64 flow_seed, esi = u8 room_id, edx = u8 mala_step,
+;        ecx = u8 probe_byte, r8 = *mut u8 tile64) -> eax
+;        Returns (next_room << 8) | next_step, or 0xFFFF if mala_step >= 107 (exit bound!)
+; ============================================================================
+
+format binary
+use64
+
+; 20-byte deterministic capsule header
+db 'Q','T','A','R','P','6','4','X'
+dd 1
+dd qtarpit_backoff_x64
+dd qtarpit_step_tile64_x64
+
+; ----------------------------------------------------------------------------
+; 1. qtarpit_backoff_x64(edi = next_step) -> eax = (next_step + 1)^2 * 16
+; ----------------------------------------------------------------------------
+qtarpit_backoff_x64:
+    lea     eax, [edi + 1]
+    imul    eax, eax
+    shl     eax, 4
+    ret
+
+; ----------------------------------------------------------------------------
+; Internal SplitMix64 helper: rax = mix_u64(rax), preserves rbx, r8..r15
+; ----------------------------------------------------------------------------
+qtarpit_mix_u64:
+    mov     r9, rax
+    shr     r9, 30
+    xor     rax, r9
+    mov     r10, 0xBF58476D1CE4E5B9
+    imul    rax, r10
+    mov     r9, rax
+    shr     r9, 27
+    xor     rax, r9
+    mov     r10, 0x94D049BB133111EB
+    imul    rax, r10
+    mov     r9, rax
+    shr     r9, 31
+    xor     rax, r9
+    ret
+
+; ----------------------------------------------------------------------------
+; 2. qtarpit_step_tile64_x64: renders 8x8 ASCII-ternary MazeTile64 (`#`/`.`/`+`)
+;    directly into `[r8..r8+64]` with 0 heap and strict `mala_step < 107` exit!
+; ----------------------------------------------------------------------------
+qtarpit_step_tile64_x64:
+    push    rbx
+    push    r12
+    push    r13
+    push    r14
+
+    movzx   esi, sil                      ; room_id
+    movzx   edx, dl                       ; mala_step
+    movzx   ecx, cl                       ; probe_byte
+    cmp     edx, 107
+    jae     .tarp_exit
+
+    ; state_seed = mix_u64(flow_seed ^ (room_id << 16) ^ (mala_step << 8) ^ probe_byte)
+    mov     eax, esi
+    shl     eax, 16
+    mov     ebx, edx
+    shl     ebx, 8
+    or      eax, ebx
+    or      eax, ecx
+    xor     rax, rdi
+    call    qtarpit_mix_u64
+    mov     r12, rax                      ; r12 = state_seed
+    mov     r13d, edx                     ; r13d = mala_step
+    xor     r14d, r14d                    ; r14d = idx (0..63)
+
+.cell_loop:
+    mov     eax, r14d
+    shr     eax, 3                        ; row = idx >> 3
+    mov     ebx, r14d
+    and     ebx, 7                        ; col = idx & 7
+    test    eax, eax
+    jz      .emit_wall
+    cmp     eax, 7
+    je      .emit_wall
+    test    ebx, ebx
+    jz      .emit_wall
+    cmp     ebx, 7
+    je      .emit_wall
+
+    ; Interior cell: h = mix_u64(state_seed ^ idx) % 3 -> '#', '.', '+'
+    mov     rax, r12
+    xor     rax, r14
+    call    qtarpit_mix_u64
+    xor     edx, edx
+    mov     rcx, 3
+    div     rcx                           ; rdx = h % 3
+    cmp     dl, 0
+    je      .emit_wall
+    cmp     dl, 1
+    je      .emit_corridor
+    mov     byte [r8 + r14], '+'          ; +1 decoy recursive portal
+    jmp     .cell_next
+.emit_corridor:
+    mov     byte [r8 + r14], '.'          ; 0 fog corridor
+    jmp     .cell_next
+.emit_wall:
+    mov     byte [r8 + r14], '#'          ; -1 wall
+.cell_next:
+    inc     r14d
+    cmp     r14d, 64
+    jb      .cell_loop
+
+    ; next_room = mix_u64(state_seed ^ 0x6262) % 243
+    mov     rax, r12
+    xor     rax, 0x6262
+    call    qtarpit_mix_u64
+    xor     edx, edx
+    mov     rcx, 243
+    div     rcx                           ; dl = next_room (0..242)
+    movzx   eax, dl
+    shl     eax, 8
+    lea     ecx, [r13d + 1]               ; next_step = mala_step + 1
+    or      eax, ecx
+    jmp     .tarp_done
+
+.tarp_exit:
+    mov     eax, 0xFFFF                   ; HardDropExitReached (mod 108 bound)
+.tarp_done:
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    ret

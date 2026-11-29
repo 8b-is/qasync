@@ -4,6 +4,7 @@ members = [
     "crates/qasync",
     "crates/qasync-toc",
     "crates/qasync-wire",
+    "crates/qasync-squad",
 ]
 exclude = [
     "crates/qasync-qemu-m1",

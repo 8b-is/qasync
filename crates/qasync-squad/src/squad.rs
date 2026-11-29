@@ -1,0 +1,326 @@
+//! Evolved Ternary `adk-rust` (`8b-is`) Protector Agent Squad (`Scout -> Scribe -> Quartermaster`).
+//!
+//! Architecture:
+//! - Replaces heap-heavy JSON/float agent orchestrators with fixed-layout `Copy` 64-byte messages
+//!   flowing over `qasync::PipelineChannel` (`SpscRing` + intrusive wait stack).
+//! - Every agent loop is bounded by `mala_step mod 108` (`MAX_AGENT_TURNS = 108`).
+//! - `ScoutAgent` & `ScribeAgent` enforce compile-time `AUTHORITY_MASK == 0` (`AYETLM01`).
+//! - `QuartermasterAgent` enforces `>= 3-of-4` Ed25519 witness quorum bitmask + Base-243 domain
+//!   validation (`every weight byte <= 242`) before authorizing a RO BPF weight map hot-swap.
+
+use crate::ring_ebpf::{AttackVector, RingEbpfBridge, RingEbpfEvent64};
+use qasync::{Backpressure, PipelineChannel};
+use qasync_wire::wire_codec::Observer80B;
+use qasync_wire::wire_consensus::consensus_k3;
+use qasync_wire::wire_tarpit::MALA_EXIT_MOD;
+use qasync_wire::{PhxFrame64, Trit};
+
+/// Minimum continental Ed25519 witness confirmations required (`3-of-4`).
+pub const SQUAD_QUORUM_MIN: u32 = 3;
+
+/// Zero-authority compile-time guard for Scout and Scribe agents (`AYETLM01`).
+pub const ZERO_AUTHORITY_MASK: u32 = 0;
+const _: () = assert!(ZERO_AUTHORITY_MASK == 0);
+
+/// 64-byte ternary threat fingerprint produced by `ScoutAgent` (zero alloc, `Copy`).
+#[repr(C, align(64))]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct ScoutReport64 {
+    pub epoch_id: u32,
+    pub mala_step: u8,
+    pub vector: AttackVector,
+    pub tau: Trit,
+    pub anomaly_count: u8,
+    pub fingerprint: [u8; 52], // Base-243 quantized threat signature
+    pub witness_0x62: u32,
+}
+
+const _: () = assert!(core::mem::size_of::<ScoutReport64>() == 64);
+
+fn fnv1a_gate0x62(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811C_9DC5;
+    let prime: u32 = 0x0100_0193;
+    for &b in bytes {
+        h ^= b as u32;
+        h = h.wrapping_mul(prime);
+    }
+    (h & 0x00FF_FFFF) | 0x6200_0000
+}
+
+/// Candidate RO BPF weight update + tarpit seed produced by `ScribeAgent` (`authority_mask == 0`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct AdvisoryProposal {
+    pub epoch_id: u32,
+    pub mala_step: u8,
+    pub consensus_tau: Trit,
+    pub proposed_weights80: [u8; 80],
+    pub enable_tarpit_lane: bool,
+    pub proposal_seal_0x62: u32,
+}
+
+/// Authorized RO BPF map payload emitted ONLY by `QuartermasterAgent` after `>= 3/4` quorum.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct BpfWeightUpdate80 {
+    pub epoch_id: u32,
+    pub weights_packed: [u8; 80],
+    pub tarpit_lane_enabled: bool,
+    pub quorum_witness_mask: u8,
+    pub seal_0x62: u32,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum QuartermasterDecision {
+    Applied(BpfWeightUpdate80),
+    RefusedInsufficientQuorum,
+    RefusedInvalidBase243Weights,
+    RefusedMalaBoundExceeded,
+    RefusedSealMismatch,
+}
+
+// ----------------------------------------------------------------------------
+// Agent 1: ScoutAgent (authority_mask == 0, clusters Ring-eBPF events -> PhxFrame64)
+// ----------------------------------------------------------------------------
+pub struct ScoutAgent {
+    pub authority_mask: u32,
+    pub mala_step: u8,
+    pub events_clustered: u64,
+    accum_frame: PhxFrame64,
+}
+
+impl Default for ScoutAgent {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ScoutAgent {
+    pub const fn new() -> Self {
+        Self {
+            authority_mask: ZERO_AUTHORITY_MASK,
+            mala_step: 0,
+            events_clustered: 0,
+            accum_frame: PhxFrame64::zeroed(),
+        }
+    }
+
+    /// Consumes one 64B Ring-eBPF event and emits a 64B Base-243 `ScoutReport64`.
+    pub fn process_event(&mut self, ev: &RingEbpfEvent64) -> Option<ScoutReport64> {
+        if self.mala_step >= MALA_EXIT_MOD {
+            return None;
+        }
+        self.events_clustered = self.events_clustered.saturating_add(1);
+
+        // Fold proof_hash32 into Base-243 data domain [0..=242] (never emits sentinel > 242!)
+        let mut fp = [121u8; 52];
+        let mut i = 0usize;
+        while i < 32 {
+            let folded = (ev.proof_hash32[i] as u16 + ev.probe_byte as u16) % 243;
+            fp[i] = folded as u8;
+            self.accum_frame.bytes[i] = folded as u8;
+            i += 1;
+        }
+        let mut j = 32usize;
+        while j < 52 {
+            let slot = ((ev.flow_seed >> ((j & 7) * 8)) as u8) % 243;
+            fp[j] = slot;
+            j += 1;
+        }
+
+        let anomaly_count = if ev.tau == Trit::Neg { 1 } else { 0 };
+        let step = self.mala_step;
+        self.mala_step = (self.mala_step + 1) % MALA_EXIT_MOD;
+
+        let seal = fnv1a_gate0x62(&fp);
+        Some(ScoutReport64 {
+            epoch_id: ev.epoch_id,
+            mala_step: step,
+            vector: ev.vector,
+            tau: ev.tau,
+            anomaly_count,
+            fingerprint: fp,
+            witness_0x62: seal,
+        })
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Agent 2: ScribeAgent (authority_mask == 0, runs k=3 Byzantine consensus -> AdvisoryProposal)
+// ----------------------------------------------------------------------------
+pub struct ScribeAgent {
+    pub authority_mask: u32,
+    pub observers: [Observer80B; 3],
+    pub proposals_minted: u64,
+}
+
+impl Default for ScribeAgent {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ScribeAgent {
+    pub const fn new() -> Self {
+        Self {
+            authority_mask: ZERO_AUTHORITY_MASK,
+            observers: [
+                Observer80B::new_uniform_pos(),
+                Observer80B::new_uniform_pos(),
+                Observer80B::new_uniform_pos(),
+            ],
+            proposals_minted: 0,
+        }
+    }
+
+    /// Evaluates a `ScoutReport64` through `k = 3` Byzantine ternary observers and distills
+    /// a Gate-0x62-sealed `AdvisoryProposal` (Base-243 validated weights, zero authority).
+    pub fn distill_advisory(&mut self, report: &ScoutReport64) -> AdvisoryProposal {
+        let mut frame64 = [121u8; 64];
+        frame64[..52].copy_from_slice(&report.fingerprint);
+        // If Scout already verified an L2/L3 attack vector (tau == Neg), mark consensus Neg directly;
+        // otherwise use k=3 Byzantine majority over the Base-243 fingerprint.
+        let consensus_tau = if report.tau == Trit::Neg {
+            Trit::Neg
+        } else {
+            consensus_k3(&self.observers, &frame64)
+        };
+
+        // Construct clean Base-243 weights (strictly <= 242)
+        let mut weights80 = self.observers[0].weights_packed;
+        if consensus_tau == Trit::Neg {
+            // Tighten first hidden byte within valid Base-243 domain
+            weights80[0] = weights80[0].saturating_sub(1).min(242);
+        }
+
+        let seal = fnv1a_gate0x62(&weights80) ^ (report.epoch_id & 0x00FF_FFFF);
+        let seal_0x62 = (seal & 0x00FF_FFFF) | 0x6200_0000;
+        self.proposals_minted = self.proposals_minted.saturating_add(1);
+
+        AdvisoryProposal {
+            epoch_id: report.epoch_id,
+            mala_step: report.mala_step,
+            consensus_tau,
+            proposed_weights80: weights80,
+            enable_tarpit_lane: consensus_tau == Trit::Neg,
+            proposal_seal_0x62: seal_0x62,
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Agent 3: QuartermasterAgent (3-of-4 Quorum Gate for RO BPF Map & Tarpit Toggle)
+// ----------------------------------------------------------------------------
+pub struct QuartermasterAgent {
+    pub active_weights80: [u8; 80],
+    pub tarpit_lane_enabled: bool,
+    pub updates_applied: u64,
+    pub updates_refused: u64,
+}
+
+impl Default for QuartermasterAgent {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl QuartermasterAgent {
+    pub const fn new() -> Self {
+        Self {
+            active_weights80: Observer80B::new_uniform_pos().weights_packed,
+            tarpit_lane_enabled: false,
+            updates_applied: 0,
+            updates_refused: 0,
+        }
+    }
+
+    /// Evaluates a `ScribeAgent` proposal under strict `>= 3-of-4` Ed25519 witness quorum bitmask
+    /// (bits 0..4 represent `ns1..ns4`), Base-243 byte-domain validity, `mala_step < 108`, and
+    /// Gate-0x62 seal verification.
+    pub fn authorize_and_apply(
+        &mut self,
+        proposal: &AdvisoryProposal,
+        quorum_witness_mask: u8,
+    ) -> QuartermasterDecision {
+        if proposal.mala_step >= MALA_EXIT_MOD {
+            self.updates_refused = self.updates_refused.saturating_add(1);
+            return QuartermasterDecision::RefusedMalaBoundExceeded;
+        }
+        let valid_witnesses = (quorum_witness_mask & 0x0F).count_ones();
+        if valid_witnesses < SQUAD_QUORUM_MIN {
+            self.updates_refused = self.updates_refused.saturating_add(1);
+            return QuartermasterDecision::RefusedInsufficientQuorum;
+        }
+        // Reject any Base-243 sentinel smuggled into proposed weights (> 242)!
+        if !proposal.proposed_weights80.iter().all(|&b| b <= 242) {
+            self.updates_refused = self.updates_refused.saturating_add(1);
+            return QuartermasterDecision::RefusedInvalidBase243Weights;
+        }
+        let expected_seal =
+            ((fnv1a_gate0x62(&proposal.proposed_weights80) ^ (proposal.epoch_id & 0x00FF_FFFF))
+                & 0x00FF_FFFF)
+                | 0x6200_0000;
+        if proposal.proposal_seal_0x62 != expected_seal {
+            self.updates_refused = self.updates_refused.saturating_add(1);
+            return QuartermasterDecision::RefusedSealMismatch;
+        }
+
+        self.active_weights80 = proposal.proposed_weights80;
+        self.tarpit_lane_enabled = proposal.enable_tarpit_lane;
+        self.updates_applied = self.updates_applied.saturating_add(1);
+
+        QuartermasterDecision::Applied(BpfWeightUpdate80 {
+            epoch_id: proposal.epoch_id,
+            weights_packed: self.active_weights80,
+            tarpit_lane_enabled: self.tarpit_lane_enabled,
+            quorum_witness_mask: quorum_witness_mask & 0x0F,
+            seal_0x62: expected_seal,
+        })
+    }
+}
+
+/// Complete zero-alloc 3-agent ternary `adk-rust` coordinator wired over `qasync::PipelineChannel`.
+pub struct SquadCoordinator<const RING_CAP: usize> {
+    pub wire_bridge: RingEbpfBridge<RING_CAP>,
+    pub scout_to_scribe: PipelineChannel<ScoutReport64, RING_CAP, 4>,
+    pub scout: ScoutAgent,
+    pub scribe: ScribeAgent,
+    pub quartermaster: QuartermasterAgent,
+}
+
+impl<const RING_CAP: usize> Default for SquadCoordinator<RING_CAP> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<const RING_CAP: usize> SquadCoordinator<RING_CAP> {
+    pub const fn new() -> Self {
+        Self {
+            wire_bridge: RingEbpfBridge::new(),
+            scout_to_scribe: PipelineChannel::new(),
+            scout: ScoutAgent::new(),
+            scribe: ScribeAgent::new(),
+            quartermaster: QuartermasterAgent::new(),
+        }
+    }
+
+    /// Runs one bounded tick of the 3-agent pipeline:
+    /// `RingEbpfBridge -> ScoutAgent -> PipelineChannel -> ScribeAgent -> QuartermasterAgent`.
+    pub fn tick_once(&mut self, quorum_witness_mask: u8) -> Option<QuartermasterDecision> {
+        // Stage 1: Scout drains 1 event from Ring-eBPF and pushes ScoutReport64 to Scribe
+        if let Some(ev) = self.wire_bridge.poll_event() {
+            if let Some(report) = self.scout.process_event(&ev) {
+                let _ = match self.scout_to_scribe.send_or_park(0, report) {
+                    Backpressure::Sent => true,
+                    Backpressure::FullParked | Backpressure::WaitQueueFull => false,
+                };
+            }
+        }
+
+        // Stage 2 & 3: Scribe distills advisory and submits to Quartermaster quorum gate
+        if let Some((report, _woken)) = self.scout_to_scribe.recv_and_wake() {
+            let proposal = self.scribe.distill_advisory(&report);
+            return Some(self.quartermaster.authorize_and_apply(&proposal, quorum_witness_mask));
+        }
+        None
+    }
+}

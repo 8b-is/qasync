@@ -7,6 +7,14 @@ name = "qasync"
 version = "0.1.0"
 
 [[package]]
+name = "qasync-squad"
+version = "0.1.0"
+dependencies = [
+ "qasync",
+ "qasync-wire",
+]
+
+[[package]]
 name = "qasync-toc"
 version = "0.1.0"
 dependencies = [

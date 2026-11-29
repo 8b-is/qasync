@@ -1,0 +1,11 @@
+[package]
+name = "qasync-squad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Zero-alloc #![no_std] Assembly Ring-eBPF + Layered Recursive Tarpit asciiQuantTernary Maze Guardians + Evolved Ternary adk-rust 8b-is Protector Agent Squad"
+
+[dependencies]
+qasync = { path = "../qasync" }
+qasync-wire = { path = "../qasync-wire" }

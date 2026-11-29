@@ -13,6 +13,8 @@
 | **`qasync-qemu-m1`** | `aarch64-unknown-none` on `qemu-system-aarch64` (`cortex-a57`, `virt`) | **1,000,000 `Copy` messages** in **2,008,125 timer ticks** (**31,251 cooperative fiber switches**, **0 allocs**, **0 syscalls**, **0 warnings**) |
 | **`qasync_switch_x86_64.fasm`** | FASM 1.73 (`format binary`, `use64`) | **120 bytes** flat binary (SysV integer-only fiber switch + branchless `qasync_tick`, 0 XMM spills) |
 | **`qasync_wire_netsec_x86_64.fasm`** | FASM 1.73 (`format binary`, `use64`) | **426 bytes** flat binary (Pass-1 == Pass-2: Base-243 gate, 802.1Q VLAN hop check, RFC 1858/Teardrop fragment check, SplitMix64 port hopper, RFC 6479 64-bit VPN replay bitmap, `k=3` Byzantine majority) |
+| **`qasync_wire_netsec_aarch64.S`** | ARMv8-A `clang -c` (zero FP/NEON) | **1,184 bytes** `.o` (bit-identical AArch64 integer-only twin of all 6 netsec kernels) |
+| **`qasync_tarpit_x86_64.fasm`** | FASM 1.73 (`format binary`, `use64`) | **292 bytes** flat binary (renders `64 B` `8×8` `asciiQuantTernary` `MazeTile64` + `mod 108` exit + quadratic backoff) |
 | **`WireArena`** (`qasync-wire`) | Compile-time `const` assertion | **`<= 8,192 bytes`** total writable state (80 B observer + balanced-ternary PQ key schedule + 5 KiB PQ work RAM + 16-block `PhxFrame64` digital twin), single-call volatile `zeroize()` |
 | **`ObsProof64`** (`qasync-wire`) | `#[repr(C, align(64))]` `const` assertion | **Exact `64 bytes`** cache-line-aligned per-hop IOAM observer proof (`[τ:2b \| conf:4b \| hop_id:10b \| epoch:14B \| hash48:48B]`) |
 | **`TocArena`** (`qasync-toc`) | `#![forbid(unsafe_code)]`, `const` assertion | **`<= 32,768 bytes`** co-located observer + STE + residual codec + streaming PQ verifier scratch |
@@ -26,7 +28,8 @@ qasync/
 ├── crates/
 │   ├── qasync/             # #![no_std] CAS-free SpscRing, Arena<64KiB>, Fiber, Scheduler, Supervisor, Record<N> PipelineChannel + FASM switch
 │   ├── qasync-toc/         # #![no_std] #![forbid(unsafe_code)] Ternary Observer Capsule (80B MLP + STE, RLE/Pack5 residuals, type-level VerifiedTau, PQC escalation)
-│   ├── qasync-wire/        # #![no_std] 8 KiB WireArena, NativeTernary zero-length framing, 2B SSP trailer, frozen TRIAD codec, HqcLethe, IOAM/Merkle, CTC, QS-CDT twin, k=3 Byzantine consensus, wire_netsec + XDP hook + FASM netsec capsule
+│   ├── qasync-wire/        # #![no_std] 8 KiB WireArena, NativeTernary zero-length framing, 2B SSP trailer, frozen TRIAD codec, HqcLethe, IOAM/Merkle, CTC, QS-CDT twin, k=3 Byzantine consensus, wire_netsec, wire_tarpit + XDP hook + x86_64/aarch64 capsules
+│   ├── qasync-squad/       # #![no_std] #![forbid(unsafe_code)] Assembly Ring-eBPF Bridge (RingEbpfEvent64), 3-agent ternary adk-rust Protector Squad (Scout -> Scribe -> 3-of-4 Quartermaster), zero-alloc L7 HTML/Markdown asciiQuantTernary maze + 292B FASM capsule
 │   └── qasync-qemu-m1/     # Standalone aarch64-unknown-none QEMU virt Milestone 1 harness (PL011 UART + cntvct_el0 + semihosting)
 ```
 
